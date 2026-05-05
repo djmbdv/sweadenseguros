@@ -1,6 +1,7 @@
 #-------------------------
 # Operating Specific Junk Files
 #-------------------------
+vendor
 
 # OS X
 .DS_Store
@@ -42,6 +43,7 @@ $RECYCLE.BIN/
 # These should never be under version control,
 # as it poses a security risk.
 .env
+env
 .vagrant
 Vagrantfile
 
@@ -63,6 +65,12 @@ writable/uploads/*
 writable/debugbar/*
 
 php_errors.log
+tempimg.png
+public/tempimg.png
+
+# QR PNGs generados por uniqid() en producción
+[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].png
+public/[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].png
 
 #-------------------------
 # User Guide Temp Files

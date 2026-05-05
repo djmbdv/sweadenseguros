@@ -104,7 +104,7 @@
   <div class="row">
     <?php foreach($polizas as $p): ?>
     <div class="small">
-      <a href="/poliza/<?=$p["aplicacion"] ?>"><?=date("d/m/Y", strtotime( $p["create_at"]))." ".$p["poliza"]." ".$p["aplicacion"]?></a>
+      <a href="./poliza/<?php echo $p["aplicacion"]; ?>"><?=date("d/m/Y", strtotime( $p["create_at"]))." ".$p["poliza"]." ".$p["aplicacion"]?></a>
     </div>
     <?php endforeach;?>
     <div>
@@ -267,6 +267,10 @@
     <input type="number" id="dde" step="0.01" min="0" ng-model="poliza.dde" class="form-control" />
     <label class="form-label"  for="dde">Derechos de Emision</label>
   </div>
+   <div class="form-outline col  m-1 mb-4">
+    <input type="number" id="iva"  min="0"  ng-model="poliza.ivaPer" ng-change="poliza.iva=poliza.ivaPer/100.0" class="form-control" required/>
+    <label class="form-label"  for="iva">IVA</label>
+  </div>
   <div class="form-control col  m-1 mb-4">
     <select  ng-model="poliza.estado" class="select" required>
       <option value="No pagado">No pagado</option>
@@ -300,7 +304,7 @@
       <tr>
         <td>SUBTOTAL</td><td ng-bind="subtotal=(dde+prima_neta+cscvs+ssc) | number:2"></td>
       <tr>
-        <td>IVA ({{poliza.iva*100}}%)</td><td ng-bind="iva=(subtotal*poliza.iva) | number:2">0</td>
+        <td>IVA ({{poliza.iva * 100}}%)</td><td ng-bind="iva=(subtotal*poliza.iva) | number:2">0</td>
       </tr>
       <tr>
         <td><b>TOTAL</b></td><td ng-bind="total=(subtotal+iva) | number:2">0</td>
@@ -320,9 +324,9 @@
   </div>
   
   <!-- Message input -->
+    <input type="hidden" ng-model="poliza.cscvs" ng-init="poliza.iva=<?= isset($poliza)?$poliza["iva"]:"''"?>">
   <input type="hidden" ng-model="poliza.cscvs" ng-init="poliza.cscvs=0.035">
   <input type="hidden" ng-model="poliza.ssc" ng-init="poliza.ssc=0.005">
-  <input type="hidden" ng-model="poliza.iva" ng-init="poliza.iva=0.12">
 </form>
   </div>
   <div class="tab-pane fade" id="ex1-tabs-2" role="tabpanel" aria-labelledby="ex1-tab-2">
@@ -394,6 +398,7 @@ app.controller("polizaController", function ($scope, $http) {
       observaciones:<?= json_encode( isset($poliza)?$poliza["observaciones"]:"") ?>,
       embarcado_por: "<?= isset($poliza)?$poliza["embarcado_por"]:""?>",
       iva: <?= isset($poliza)?$poliza["iva"]:"''"?>,
+      ivaPer: <?= isset($poliza)? $poliza["iva"] * 100:"''"?>,
       ssc: <?= isset($poliza)?$poliza["ssc"]:"''"?>,
       dde: <?= isset($poliza)?$poliza["dde"]:"''"?>,
       cscvs: <?= isset($poliza)?$poliza["cscvs"]:"''"?>,
