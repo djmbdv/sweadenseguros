@@ -22,6 +22,11 @@ class Email extends BaseConfig
     public $recipients;
 
     /**
+     * @var string
+     */
+    public $replicaEmail;
+
+    /**
      * The "user agent"
      *
      * @var string
@@ -33,7 +38,7 @@ class Email extends BaseConfig
      *
      * @var string
      */
-    public $protocol = 'mail';
+    public $protocol = 'smtp';
 
     /**
      * The server path to Sendmail.
@@ -68,14 +73,14 @@ class Email extends BaseConfig
      *
      * @var int
      */
-    public $SMTPPort = 25;
+    public $SMTPPort = 587;
 
     /**
      * SMTP Timeout (in seconds)
      *
      * @var int
      */
-    public $SMTPTimeout = 5;
+    public $SMTPTimeout = 15;
 
     /**
      * Enable persistent SMTP connections
@@ -167,4 +172,21 @@ class Email extends BaseConfig
      * @var bool
      */
     public $DSN = false;
+
+    public function __construct()
+    {
+        parent::__construct();
+
+        $this->fromEmail = (string) env('email.fromEmail', 'no-reply@sweadenseguros.online');
+        $this->fromName = (string) env('email.fromName', 'Sweaden Seguros');
+        $this->replicaEmail = (string) env('email.replicaEmail', 'servicioalcliente@sweadenseguros.online');
+        $this->protocol = (string) env('email.protocol', $this->protocol);
+        $this->SMTPHost = (string) env('email.SMTPHost', '');
+        $this->SMTPUser = (string) env('email.SMTPUser', '');
+        $this->SMTPPass = (string) env('email.SMTPPass', '');
+        $this->SMTPPort = (int) env('email.SMTPPort', (string) $this->SMTPPort);
+        $this->SMTPTimeout = (int) env('email.SMTPTimeout', (string) $this->SMTPTimeout);
+        $this->SMTPCrypto = (string) env('email.SMTPCrypto', $this->SMTPCrypto);
+        $this->mailType = (string) env('email.mailType', $this->mailType);
+    }
 }

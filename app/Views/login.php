@@ -16,45 +16,157 @@
   href="https://cdnjs.cloudflare.com/ajax/libs/mdb-ui-kit/4.2.0/mdb.min.css"
   rel="stylesheet"
 />
+<?php if (! empty($turnstileEnabled)): ?>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<?php endif; ?>
+<style>
+body {
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(circle at top left, rgba(13, 110, 253, 0.18), transparent 30%),
+    linear-gradient(135deg, #f7fbff 0%, #eef4fb 45%, #fdf7ee 100%);
+}
+
+.login-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+}
+
+.login-card {
+  width: 100%;
+  max-width: 960px;
+  border: 0;
+  border-radius: 28px;
+  overflow: hidden;
+  box-shadow: 0 24px 70px rgba(26, 55, 95, 0.18);
+}
+
+.login-brand {
+  background: linear-gradient(160deg, #0d6efd 0%, #0b4db3 100%);
+  color: #fff;
+  padding: 48px 40px;
+}
+
+.login-brand img {
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 24px;
+  padding: 12px;
+  margin-bottom: 24px;
+}
+
+.login-brand h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+.login-brand p {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.82);
+  line-height: 1.6;
+}
+
+.login-form {
+  background: rgba(255, 255, 255, 0.92);
+  padding: 48px 40px;
+}
+
+.login-form h2 {
+  font-size: 1.75rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+  color: #193153;
+}
+
+.login-form p {
+  color: #5e7188;
+  margin-bottom: 28px;
+}
+
+.login-form .form-outline .form-control {
+  background: #fff;
+}
+
+.login-submit {
+  width: 100%;
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-weight: 600;
+}
+
+.turnstile-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 20px 0 24px;
+}
+
+.turnstile-note {
+  font-size: 0.9rem;
+  color: #6c7d90;
+  text-align: center;
+  margin-top: 10px;
+}
+
+@media (max-width: 767.98px) {
+  .login-brand,
+  .login-form {
+    padding: 32px 24px;
+  }
+
+  .login-brand h1 {
+    font-size: 1.6rem;
+  }
+}
+</style>
 </head>
 <body>
-<div class="container p-4" style="max-width: 350px;">
-<form class="container mt-4" action="/login" method="post">
-  <!-- Email input -->
-  <?php if(session()->getFlashdata('msg')):?>
-                    <div class="alert alert-warning">
-                       <?= session()->getFlashdata('msg') ?>
-                    </div>
-                    <?php endif;?>
-  <div class="form-outline mb-4 mt-4">
-    <input type="text" id="form1Example1" name="user" class="form-control" />
-    <label class="form-label" for="form1Example1">User</label>
-  </div>
-  <!-- Password input -->
-  <div class="form-outline mb-4">
-    <input type="password" id="form1Example2" name="password" class="form-control" />
-    <label class="form-label" for="form1Example2">Password</label>
-  </div>
+<div class="login-shell">
+  <div class="card login-card">
+    <div class="row g-0">
+      <div class="col-md-5 login-brand d-flex flex-column justify-content-center">
+        <img src="/icon.jpg" alt="Sweaden logo">
+        <h1>Sweaden Seguros</h1>
+        <p>Acceso al sistema de emision y consulta de polizas. El ingreso ahora puede protegerse con Cloudflare Turnstile usando claves cargadas desde environment.</p>
+      </div>
+      <div class="col-md-7 login-form">
+        <h2>Iniciar sesion</h2>
+        <p>Ingrese sus credenciales para continuar.</p>
+        <form action="/login" method="post">
+          <?php if(session()->getFlashdata('msg')):?>
+          <div class="alert alert-warning">
+            <?= session()->getFlashdata('msg') ?>
+          </div>
+          <?php endif;?>
 
-  <!-- 2 column grid layout for inline styling -->
-  <div class="row mb-4">
-    <div class="col d-flex justify-content-center">
-      <!-- Checkbox -->
-      <div class="form-check">
-        <input class="form-check-input" type="checkbox" value="" id="form1Example3" checked />
-        <label class="form-check-label" for="form1Example3"> Remember me </label>
+          <div class="form-outline mb-4 mt-2">
+            <input type="text" id="loginUser" name="user" class="form-control" required />
+            <label class="form-label" for="loginUser">Usuario</label>
+          </div>
+
+          <div class="form-outline mb-4">
+            <input type="password" id="loginPassword" name="password" class="form-control" required />
+            <label class="form-label" for="loginPassword">Clave</label>
+          </div>
+
+          <?php if (! empty($turnstileEnabled) && ! empty($turnstileSiteKey)): ?>
+          <div class="turnstile-wrap">
+            <div class="cf-turnstile" data-sitekey="<?= esc($turnstileSiteKey) ?>" data-theme="light"></div>
+          </div>
+          <div class="turnstile-note">Validacion protegida por Cloudflare Turnstile.</div>
+          <?php endif; ?>
+
+          <button type="submit" class="btn btn-primary login-submit">Ingresar</button>
+        </form>
       </div>
     </div>
-
-    <div class="col">
-      <!-- Simple link -->
-      <a href="#!">Forgot password?</a>
-    </div>
   </div>
-
-  <!-- Submit button -->
-  <button type="submit" class="btn btn-primary btn-block">Ingresar</button>
-</form>
 </div>
 <!-- MDB -->
 <script

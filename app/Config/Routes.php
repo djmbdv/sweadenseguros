@@ -44,6 +44,8 @@ $routes->get('/poliza/(:num)', 'Home::poliza/$1');
 $routes->get('/pdf1/(:num)', 'Home::pdf1/$1');
 $routes->get('/pdf2/(:num)', 'Home::pdf2/$1');
 $routes->get('/pdf3/(:num)', 'Home::pdf3/$1');
+$routes->post('/documentos/email', 'Home::sendDocumentEmail', ['filter' => 'authGuard']);
+$routes->get('/polizas/buscar', 'Home::searchPolizas', ['filter' => 'authGuard']);
 $routes->get('/verify/(:any)', 'Home::verify/$1');
 $routes->get('/polizas/(:num)', 'Home::polizas/$1');
 /*
