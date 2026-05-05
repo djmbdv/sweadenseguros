@@ -7,6 +7,13 @@ use CodeIgniter\Session\Handlers\FileHandler;
 
 class App extends BaseConfig
 {
+    public function __construct()
+    {
+        parent::__construct();
+
+        $this->baseURL = rtrim((string) env('app.baseURL', $this->baseURL), '/') . '/';
+    }
+
     /**
      * --------------------------------------------------------------------------
      * Base Site URL
@@ -25,6 +32,13 @@ class App extends BaseConfig
      * @var string
      */
     public $baseURL = 'http://localhost:8080/';
+
+    /**
+     * Allowed Hostnames in addition to the hostname configured in baseURL.
+     *
+     * @var string[]
+     */
+    public $allowedHostnames = [];
 
     /**
      * --------------------------------------------------------------------------
@@ -341,9 +355,9 @@ class App extends BaseConfig
      * Comma-separated:	'10.0.1.200,192.168.5.0/24'
      * Array: ['10.0.1.200', '192.168.5.0/24']
      *
-     * @var string|string[]
+    * @var string[]
      */
-    public $proxyIPs = '';
+    public $proxyIPs = [];
 
     /**
      * --------------------------------------------------------------------------
