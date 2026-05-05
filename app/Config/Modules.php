@@ -32,6 +32,13 @@ class Modules extends BaseModules
     public $discoverInComposer = true;
 
     /**
+     * Composer packages allowed or excluded from auto-discovery.
+     *
+     * @var array<string, array<int, string>>
+     */
+    public $composerPackages = [];
+
+    /**
      * --------------------------------------------------------------------------
      * Auto-Discovery Rules
      * --------------------------------------------------------------------------

@@ -84,4 +84,14 @@ class Autoload extends AutoloadConfig
      * @var array<int, string>
      */
     public $files = [];
+
+    /**
+     * -------------------------------------------------------------------
+     * Helpers
+     * -------------------------------------------------------------------
+     * Helper files listed here are autoloaded during bootstrap.
+     *
+     * @var array<int, string>
+     */
+    public $helpers = [];
 }
