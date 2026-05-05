@@ -49,28 +49,33 @@ body {
   background: linear-gradient(160deg, #0d6efd 0%, #0b4db3 100%);
   color: #fff;
   padding: 48px 40px;
+  text-align: center;
+}
+
+.login-brand-mark {
+  width: 248px;
+  height: 248px;
+  margin: 0 auto 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 36px;
+  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.44) 30%, rgba(255, 255, 255, 0.14) 56%, rgba(255, 255, 255, 0.03) 74%, rgba(255, 255, 255, 0) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .login-brand img {
-  width: 88px;
-  height: 88px;
+  width: 150px;
+  height: 150px;
   object-fit: contain;
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 24px;
-  padding: 12px;
-  margin-bottom: 24px;
+  margin: 0;
+  filter: drop-shadow(0 10px 18px rgba(11, 32, 68, 0.14));
 }
 
 .login-brand h1 {
   font-size: 2rem;
   font-weight: 700;
-  margin-bottom: 12px;
-}
-
-.login-brand p {
   margin: 0;
-  color: rgba(255, 255, 255, 0.82);
-  line-height: 1.6;
 }
 
 .login-form {
@@ -83,11 +88,6 @@ body {
   font-weight: 700;
   margin-bottom: 8px;
   color: #193153;
-}
-
-.login-form p {
-  color: #5e7188;
-  margin-bottom: 28px;
 }
 
 .login-form .form-outline .form-control {
@@ -131,13 +131,13 @@ body {
   <div class="card login-card">
     <div class="row g-0">
       <div class="col-md-5 login-brand d-flex flex-column justify-content-center">
-        <img src="/icon.jpg" alt="Sweaden logo">
+        <div class="login-brand-mark">
+          <img src="/icon.jpg" alt="Sweaden logo">
+        </div>
         <h1>Sweaden Seguros</h1>
-        <p>Acceso al sistema de emision y consulta de polizas. El ingreso ahora puede protegerse con Cloudflare Turnstile usando claves cargadas desde environment.</p>
       </div>
       <div class="col-md-7 login-form">
         <h2>Iniciar sesion</h2>
-        <p>Ingrese sus credenciales para continuar.</p>
         <form action="/login" method="post">
           <?php if(session()->getFlashdata('msg')):?>
           <div class="alert alert-warning">
