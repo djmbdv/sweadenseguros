@@ -104,14 +104,14 @@
   <div class="row">
     <?php foreach($polizas as $p): ?>
     <div class="small">
-      <a href="./poliza/<?php echo $p["aplicacion"]; ?>"><?=date("d/m/Y", strtotime( $p["create_at"]))." ".$p["poliza"]." ".$p["aplicacion"]?></a>
+      <a href="/poliza/<?php echo $p["aplicacion"]; ?>"><?=date("d/m/Y", strtotime( $p["create_at"]))." ".$p["poliza"]." ".$p["aplicacion"]?></a>
     </div>
     <?php endforeach;?>
     <div>
     <?php if($page): ?>
     <a class="btn" href="?page=<?= $page - 1 ?>"><</a>
     <?php endif; ?>
-    <?php if(count($polizas) > 9): ?>
+    <?php if(count($polizas) >= ($historyPageSize ?? 25)): ?>
       <a class="btn" href="?page=<?= $page + 1 ?>">></a>
     <?php endif; ?>
     </div>
