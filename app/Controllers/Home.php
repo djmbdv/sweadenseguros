@@ -466,8 +466,7 @@ class Home extends BaseController
         if ($isBulkSend) {
             $email->setSubject('Documentos de la poliza ' . $poliza['poliza']);
             $email->setMessage(
-                "Hola,\n\n" .
-                "Se comparten los documentos de la poliza " . $poliza['poliza'] .
+                "Documentos de la poliza " . $poliza['poliza'] .
                 " y aplicacion " . $poliza['aplicacion'] . ".\n\n" .
                 "Los PDF van adjuntos en este correo.\n\n" .
                 "Mensaje enviado desde Sweaden Seguros."
@@ -487,7 +486,7 @@ class Home extends BaseController
         }
 
         foreach ($attachments as $attachment) {
-            $email->attach($attachment['path'], 'attachment', $attachment['filename'], self::DOCUMENT_MIME_TYPE);
+            $email->attach($attachment['path'], 'attachment', $attachment['filename']);
         }
 
         try {
