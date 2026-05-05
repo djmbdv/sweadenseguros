@@ -24,7 +24,14 @@ use CodeIgniter\Exceptions\FrameworkException;
 
 Events::on('pre_system', static function () {
     if (ENVIRONMENT !== 'testing') {
-        if (ini_get('zlib.output_compression')) {
+        $zlibOutputCompression = (string) ini_get('zlib.output_compression');
+
+        if ($zlibOutputCompression !== '' && strtolower($zlibOutputCompression) !== 'off' && $zlibOutputCompression !== '0') {
+            @ini_set('zlib.output_compression', '0');
+            $zlibOutputCompression = (string) ini_get('zlib.output_compression');
+        }
+
+        if ($zlibOutputCompression !== '' && strtolower($zlibOutputCompression) !== 'off' && $zlibOutputCompression !== '0') {
             throw FrameworkException::forEnabledZlibOutputCompression();
         }
 
