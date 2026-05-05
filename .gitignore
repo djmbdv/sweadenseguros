@@ -2,7 +2,6 @@
 # Operating Specific Junk Files
 #-------------------------
 vendor
-
 # OS X
 .DS_Store
 .AppleDouble
