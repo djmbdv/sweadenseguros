@@ -29,29 +29,56 @@ class FacturacionController extends BaseController
                     'La configuración SRI no está lista para firmar en real: ' . implode('; ', $readiness['missing'] ?? []) . '.'
                 );
             }
-            
-            // 1. Generar el XML de la factura basado en la póliza
-            $xmlFactura = $service->generarXmlFactura($poliza);
-            
-            // 2. Firmar digitalmente con el archivo .p12 configurado
-            $xmlFirmado = $service->firmarXml($xmlFactura);
 
-            /**
-             * 3. TODO: Integración real SOAP al webservice del SRI para Recepción/Autorización.
-             */
+            $result = $service->procesarConSri($poliza);
+            $xmlFirmado = $result['xmlFirmado'];
+            $claveAcceso = $result['claveAcceso'];
+            $recepcion = $result['recepcion'];
+            $autorizacion = $result['autorizacion'];
 
-            // Guardado del XML firmado para validarlo localmente
             $fileName = 'factura_firmada_' . $aplicacion . '.xml';
             $filePath = WRITEPATH . 'uploads/' . $fileName;
             file_put_contents($filePath, $xmlFirmado);
 
-            // El XML firmado queda pendiente de recepción y autorización oficial del SRI.
-            $polizaModel->update($aplicacion, ['estado' => 'GENERADA']);
+            $sriEstado = $autorizacion['estado'] ?? $recepcion['estado'] ?? 'GENERADA';
+            $mensajes = $autorizacion['mensajes'] ?? $recepcion['mensajes'] ?? [];
+            $numeroAutorizacion = $autorizacion['numeroAutorizacion'] ?? '';
+            $fechaAutorizacion = $autorizacion['fechaAutorizacion'] ?? '';
+
+            if ($sriEstado === 'AUTORIZADO' && ! empty($autorizacion['comprobante'])) {
+                $authXml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n"
+                    . '<autorizacion>'
+                    . '<estado>AUTORIZADO</estado>'
+                    . '<numeroAutorizacion>' . htmlspecialchars($numeroAutorizacion, ENT_XML1, 'UTF-8') . '</numeroAutorizacion>'
+                    . '<fechaAutorizacion>' . htmlspecialchars($fechaAutorizacion, ENT_XML1, 'UTF-8') . '</fechaAutorizacion>'
+                    . '<comprobante><![CDATA[' . $autorizacion['comprobante'] . ']]></comprobante>'
+                    . '</autorizacion>';
+                file_put_contents(WRITEPATH . 'uploads/factura_autorizada_' . $aplicacion . '.xml', $authXml);
+                $polizaModel->update($aplicacion, ['estado' => 'AUTORIZADA']);
+                $message = 'Factura AUTORIZADA por el SRI (' . $numeroAutorizacion . ').';
+                $status = 'success';
+            } elseif ($recepcion['estado'] === 'RECIBIDA') {
+                $polizaModel->update($aplicacion, ['estado' => $sriEstado === 'NO AUTORIZADO' ? 'NO AUTORIZADA' : 'RECIBIDA']);
+                $detail = ! empty($mensajes[0]['mensaje']) ? ' Detalle: ' . $mensajes[0]['mensaje'] : '';
+                $message = 'Factura RECIBIDA por el SRI (estado autorización: ' . $sriEstado . ').' . $detail;
+                $status = $sriEstado === 'NO AUTORIZADO' ? 'warning' : 'success';
+            } else {
+                $polizaModel->update($aplicacion, ['estado' => 'DEVUELTA']);
+                $detail = ! empty($mensajes[0]['mensaje']) ? ' Detalle: ' . $mensajes[0]['mensaje'] : '';
+                $message = 'Comprobante firmado pero ' . $recepcion['estado'] . ' por el SRI.' . $detail;
+                $status = 'error';
+            }
 
             return $this->response->setJSON([
-                'status' => 'success',
-                'message' => 'Factura generada y firmada; pendiente de autorización SRI.',
-                'file' => $fileName
+                'status' => $status,
+                'message' => $message,
+                'sriEstado' => $sriEstado,
+                'recepcionEstado' => $recepcion['estado'],
+                'claveAcceso' => $claveAcceso,
+                'numeroAutorizacion' => $numeroAutorizacion,
+                'fechaAutorizacion' => $fechaAutorizacion,
+                'mensajes' => $mensajes,
+                'file' => $fileName,
             ]);
         } catch (\Exception $e) {
             return $this->response->setStatusCode(500)->setJSON([

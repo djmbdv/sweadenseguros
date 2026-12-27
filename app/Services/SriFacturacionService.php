@@ -4,10 +4,21 @@ namespace App\Services;
 
 class SriFacturacionService
 {
-    private $config;
-    private $certPath;
-    private $certPass;
-    private $certificateData;
+    private array $config;
+    private string $certPath;
+    private string $certPass;
+    private ?array $certificateData;
+
+    private const ENDPOINTS = [
+        '1' => [
+            'recepcion' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/RecepcionComprobantesOffline',
+            'autorizacion' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline',
+        ],
+        '2' => [
+            'recepcion' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/RecepcionComprobantesOffline',
+            'autorizacion' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline',
+        ],
+    ];
 
     public function __construct()
     {
@@ -24,14 +35,14 @@ class SriFacturacionService
         return [
             'certPath' => $this->resolveCertificatePath($certPath),
             'certPass' => trim((string) env('sri.certPass', '')),
-            'razonSocial' => trim((string) env('sri.razonSocial', 'SWEADENSEGUROS')),
-            'ruc' => trim((string) env('sri.ruc', '1790000000001')),
+            'razonSocial' => trim((string) env('sri.razonSocial', 'SWEADEN ASSICURAZIONE S.A.S.')),
+            'ruc' => trim((string) env('sri.ruc', '0993410503001')),
             'environment' => trim((string) env('sri.environment', '1')),
             'estab' => str_pad(trim((string) env('sri.estab', '001')), 3, '0', STR_PAD_LEFT),
             'ptoEmi' => str_pad(trim((string) env('sri.ptoEmi', '001')), 3, '0', STR_PAD_LEFT),
             'codigoNumerico' => str_pad(substr(preg_replace('/\D+/', '', (string) env('sri.codigoNumerico', '12345678')), 0, 8), 8, '0', STR_PAD_LEFT),
-            'dirMatriz' => trim((string) env('sri.dirMatriz', 'Av Principal')),
-            'dirEstablecimiento' => trim((string) env('sri.dirEstablecimiento', 'Av Principal')),
+            'dirMatriz' => trim((string) env('sri.dirMatriz', 'Av. Joaquin Orrantia 736 y Av. Leopoldo Benitez')),
+            'dirEstablecimiento' => trim((string) env('sri.dirEstablecimiento', 'Av. Joaquin Orrantia 736 y Av. Leopoldo Benitez')),
             'obligadoContabilidad' => strtoupper(trim((string) env('sri.obligadoContabilidad', 'SI'))),
         ];
     }
@@ -52,17 +63,44 @@ class SriFacturacionService
     private function inferTipoIdentificacionComprador(string $identificacion): string
     {
         $digits = preg_replace('/\D+/', '', $identificacion);
-        $length = strlen($digits);
+        $length = strlen((string) $digits);
 
         if ($length === 13) {
-            return '04';
+            return $digits === '9999999999999' ? '07' : '04';
         }
 
         if ($length === 10) {
             return '05';
         }
 
-        return '07';
+        return '06';
+    }
+
+    private function resolveIvaConfig(array $poliza): array
+    {
+        $rawIva = isset($poliza['iva']) && is_numeric($poliza['iva']) ? (float) $poliza['iva'] : 0.15;
+        if ($rawIva > 1) {
+            $rawIva = $rawIva / 100.0;
+        }
+        $rawIva = max(0.0, round($rawIva, 4));
+        $tarifaInt = (int) round($rawIva * 100);
+
+        $map = [
+            0 => '0',
+            5 => '5',
+            12 => '2',
+            13 => '10',
+            14 => '3',
+            15 => '4',
+        ];
+
+        $codigoPorcentaje = $map[$tarifaInt] ?? '4';
+
+        return [
+            'rate' => $rawIva,
+            'tarifa' => number_format($tarifaInt, 2, '.', ''),
+            'codigoPorcentaje' => $codigoPorcentaje,
+        ];
     }
 
     public function getReadinessReport(): array
@@ -145,7 +183,7 @@ class SriFacturacionService
     /**
      * Genera el dígito verificador Módulo 11 (Estándar SRI)
      */
-    private function obtenerDigitoVerificador($clave)
+    private function obtenerDigitoVerificador(string $clave): int
     {
         $factor = 2;
         $suma = 0;
@@ -165,8 +203,17 @@ class SriFacturacionService
     /**
      * Construye la Clave de Acceso de 49 dígitos
      */
-    private function generarClaveAcceso($fecha, $tipoDoc, $ruc, $ambiente, $estab, $ptoEmi, $secuencial, $codigoNumerico, $emision)
-    {
+    private function generarClaveAcceso(
+        string $fecha,
+        string $tipoDoc,
+        string $ruc,
+        string $ambiente,
+        string $estab,
+        string $ptoEmi,
+        string $secuencial,
+        string $codigoNumerico,
+        string $emision
+    ): string {
         $fechaEmision = date('dmY', strtotime(str_replace('/', '-', $fecha)));
         $clave48 = $fechaEmision . $tipoDoc . $ruc . $ambiente . $estab . $ptoEmi . $secuencial . $codigoNumerico . $emision;
         $dVerificador = $this->obtenerDigitoVerificador($clave48);
@@ -174,29 +221,38 @@ class SriFacturacionService
     }
 
     /**
-     * Genera la cadena XML de la factura basada en datos de comprobante
-     * @param array $poliza
-     * @return string
+     * Genera la cadena XML de la factura basada en la póliza (esquema SRI v1.1.0 con IVA real y pagos)
      */
-    public function generarXmlFactura($poliza): string
+    public function generarXmlFactura(array $poliza): string
     {
         $razonSocial = $this->config['razonSocial'];
         $ruc = $this->config['ruc'];
         $ambiente = $this->config['environment']; // 1 Pruebas, 2 Produccion
-        $numFactura = str_pad($poliza['aplicacion'] ?? '1', 9, '0', STR_PAD_LEFT);
-        $fechaActual = date('d/m/Y');
+        $numFactura = str_pad((string) ($poliza['aplicacion'] ?? '1'), 9, '0', STR_PAD_LEFT);
+
+        $tz = new \DateTimeZone('America/Guayaquil');
+        $now = new \DateTimeImmutable('now', $tz);
+        $fechaActual = $now->format('d/m/Y');
+
         $valorAsegurado = (float) ($poliza['asegurado'] ?? 0);
         $porcentajePrima = (float) ($poliza['porcentaje'] ?? 0);
         $prima = round(($valorAsegurado * $porcentajePrima) / 100, 2);
         if ($prima <= 0) {
             $prima = 100.00;
         }
-        $comprador = $poliza['a_favor'] ?? 'Consumidor Final';
-        $identificacion = $poliza['cliente_ruc'] ?? '9999999999999';
+
+        $ivaCfg = $this->resolveIvaConfig($poliza);
+        $ivaValor = round($prima * $ivaCfg['rate'], 2);
+        $importeTotal = round($prima + $ivaValor, 2);
+
+        $comprador = trim((string) ($poliza['a_favor'] ?? 'Consumidor Final'));
+        if ($comprador === '') {
+            $comprador = 'Consumidor Final';
+        }
+        $identificacion = preg_replace('/\s+/', '', (string) ($poliza['cliente_ruc'] ?? '9999999999999')) ?: '9999999999999';
         $tipoIdentificacion = $this->inferTipoIdentificacionComprador($identificacion);
-        $descripcion = 'Póliza de Seguro de Transporte';
-        
-        // Generación de clave de acceso real de 49 dígitos
+        $descripcion = 'Poliza de Seguro de Transporte';
+
         $claveAcceso = $this->generarClaveAcceso(
             $fechaActual,
             '01',
@@ -210,11 +266,11 @@ class SriFacturacionService
         );
 
         $document = new \DOMDocument('1.0', 'UTF-8');
-        $document->formatOutput = true;
+        $document->formatOutput = false;
 
         $factura = $document->createElement('factura');
         $factura->setAttribute('id', 'comprobante');
-        $factura->setAttribute('version', '1.0.0');
+        $factura->setAttribute('version', '1.1.0');
         $document->appendChild($factura);
 
         $infoTributaria = $document->createElement('infoTributaria');
@@ -232,7 +288,7 @@ class SriFacturacionService
 
         $infoFactura = $document->createElement('infoFactura');
         $factura->appendChild($infoFactura);
-        $this->appendXmlElement($document, $infoFactura, 'fechaEmision', date('d/m/Y'));
+        $this->appendXmlElement($document, $infoFactura, 'fechaEmision', $fechaActual);
         $this->appendXmlElement($document, $infoFactura, 'dirEstablecimiento', $this->config['dirEstablecimiento']);
         $this->appendXmlElement($document, $infoFactura, 'obligadoContabilidad', $this->config['obligadoContabilidad']);
         $this->appendXmlElement($document, $infoFactura, 'tipoIdentificacionComprador', $tipoIdentificacion);
@@ -246,14 +302,21 @@ class SriFacturacionService
         $totalImpuesto = $document->createElement('totalImpuesto');
         $totalConImpuestos->appendChild($totalImpuesto);
         $this->appendXmlElement($document, $totalImpuesto, 'codigo', '2');
-        $this->appendXmlElement($document, $totalImpuesto, 'codigoPorcentaje', '0');
-        $this->appendXmlElement($document, $totalImpuesto, 'descuentoAdicional', '0');
+        $this->appendXmlElement($document, $totalImpuesto, 'codigoPorcentaje', $ivaCfg['codigoPorcentaje']);
         $this->appendXmlElement($document, $totalImpuesto, 'baseImponible', number_format($prima, 2, '.', ''));
-        $this->appendXmlElement($document, $totalImpuesto, 'valor', '0.00');
+        $this->appendXmlElement($document, $totalImpuesto, 'valor', number_format($ivaValor, 2, '.', ''));
 
         $this->appendXmlElement($document, $infoFactura, 'propina', '0.00');
-        $this->appendXmlElement($document, $infoFactura, 'importeTotal', number_format($prima, 2, '.', ''));
+        $this->appendXmlElement($document, $infoFactura, 'importeTotal', number_format($importeTotal, 2, '.', ''));
         $this->appendXmlElement($document, $infoFactura, 'moneda', 'DOLAR');
+
+        // Forma de pago (20 = Otros con utilización del sistema financiero)
+        $pagos = $document->createElement('pagos');
+        $infoFactura->appendChild($pagos);
+        $pago = $document->createElement('pago');
+        $pagos->appendChild($pago);
+        $this->appendXmlElement($document, $pago, 'formaPago', '20');
+        $this->appendXmlElement($document, $pago, 'total', number_format($importeTotal, 2, '.', ''));
 
         $detalles = $document->createElement('detalles');
         $factura->appendChild($detalles);
@@ -271,10 +334,20 @@ class SriFacturacionService
         $impuesto = $document->createElement('impuesto');
         $impuestos->appendChild($impuesto);
         $this->appendXmlElement($document, $impuesto, 'codigo', '2');
-        $this->appendXmlElement($document, $impuesto, 'codigoPorcentaje', '0');
-        $this->appendXmlElement($document, $impuesto, 'tarifa', '0');
+        $this->appendXmlElement($document, $impuesto, 'codigoPorcentaje', $ivaCfg['codigoPorcentaje']);
+        $this->appendXmlElement($document, $impuesto, 'tarifa', $ivaCfg['tarifa']);
         $this->appendXmlElement($document, $impuesto, 'baseImponible', number_format($prima, 2, '.', ''));
-        $this->appendXmlElement($document, $impuesto, 'valor', '0.00');
+        $this->appendXmlElement($document, $impuesto, 'valor', number_format($ivaValor, 2, '.', ''));
+
+        $clienteEmail = trim((string) ($poliza['cliente_email'] ?? ''));
+        if ($clienteEmail !== '') {
+            $infoAdicional = $document->createElement('infoAdicional');
+            $factura->appendChild($infoAdicional);
+            $campo = $document->createElement('campoAdicional');
+            $campo->setAttribute('nombre', 'Email');
+            $campo->appendChild($document->createTextNode($clienteEmail));
+            $infoAdicional->appendChild($campo);
+        }
 
         return $document->saveXML() ?: '';
     }
@@ -291,39 +364,397 @@ class SriFacturacionService
     }
 
     /**
-     * Firma XML con XAdES-BES usando robrichards/xmlseclibs o librería dedicada
-     * @param string $xmlString
-     * @return string
-     * @throws \Exception
+     * Convierte un nombre DN de OpenSSL a RFC2253 (orden inverso) para XAdES-BES IssuerName.
+     */
+    private function formatIssuerNameRfc2253(array $issuer): string
+    {
+        $parts = [];
+        foreach ($issuer as $k => $v) {
+            if (is_array($v)) {
+                foreach ($v as $sub) {
+                    $parts[] = $k . '=' . $sub;
+                }
+            } else {
+                $parts[] = $k . '=' . $v;
+            }
+        }
+        return implode(',', array_reverse($parts));
+    }
+
+    /**
+     * Convierte un número hexadecimal (serial de certificado) a decimal arbitrario.
+     */
+    private function hexToDecString(string $hex): string
+    {
+        $hex = ltrim(strtolower(preg_replace('/[^0-9a-f]/i', '', $hex)), '0');
+        if ($hex === '') {
+            return '0';
+        }
+        if (function_exists('gmp_init')) {
+            return gmp_strval(gmp_init($hex, 16), 10);
+        }
+        if (function_exists('bcmul')) {
+            $dec = '0';
+            for ($i = 0, $len = strlen($hex); $i < $len; $i++) {
+                $dec = bcadd(bcmul($dec, '16', 0), (string) hexdec($hex[$i]), 0);
+            }
+            return $dec;
+        }
+        return (string) hexdec($hex);
+    }
+
+    private function extractCertDer(string $pemCert): string
+    {
+        $cleaned = preg_replace('/-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s+/', '', $pemCert);
+        $der = base64_decode((string) $cleaned, true);
+        if ($der === false) {
+            throw new \RuntimeException('No se pudo decodificar el certificado X.509.');
+        }
+        return $der;
+    }
+
+    private function extractCertPemBase64(string $pemCert): string
+    {
+        $cleaned = preg_replace('/-----BEGIN CERTIFICATE-----|-----END CERTIFICATE-----|\s+/', '', $pemCert);
+        return chunk_split((string) $cleaned, 76, "\n");
+    }
+
+    /**
+     * Firma XML con estándar XAdES-BES exigido por el SRI de Ecuador (SHA-1 + RSA-SHA1 + C14N)
      */
     public function firmarXml(string $xmlString): string
     {
         $certs = $this->loadCertificateData();
-        $privateKey = openssl_pkey_get_private($certs['pkey']);
-        $publicKey = $certs['cert'];
+        $pkeyPem = $certs['pkey'];
+        $certPem = $certs['cert'];
 
-        $doc = new \DOMDocument();
-        $doc->loadXML($xmlString);
+        $pkeyResource = openssl_pkey_get_private($pkeyPem);
+        if ($pkeyResource === false) {
+            throw new \RuntimeException('No se pudo cargar la clave privada del certificado.');
+        }
 
-        $objDSig = new \RobRichards\XMLSecLibs\XMLSecurityDSig();
-        $objDSig->setCanonicalMethod(\RobRichards\XMLSecLibs\XMLSecurityDSig::C14N);
-        $objDSig->addReference(
-            $doc,
-            \RobRichards\XMLSecLibs\XMLSecurityDSig::SHA1,
-            ['http://www.w3.org/2000/09/xmldsig#enveloped-signature']
-        );
+        $pkeyDetails = openssl_pkey_get_details($pkeyResource);
+        if (! is_array($pkeyDetails) || empty($pkeyDetails['rsa']['n']) || empty($pkeyDetails['rsa']['e'])) {
+            throw new \RuntimeException('El certificado debe ser de tipo RSA.');
+        }
 
-        $objKey = new \RobRichards\XMLSecLibs\XMLSecurityKey(\RobRichards\XMLSecLibs\XMLSecurityKey::RSA_SHA1, array('type' => 'private'));
-        $objKey->loadKey($certs['pkey']);
+        $parsedCert = openssl_x509_parse($certPem);
+        if (! is_array($parsedCert)) {
+            throw new \RuntimeException('No se pudo analizar el certificado público X.509.');
+        }
 
-        $objDSig->sign($objKey, $doc->documentElement);
-        
-        $objDSig->add509Cert($publicKey);
+        $certDer = $this->extractCertDer($certPem);
+        $certDigest = base64_encode(sha1($certDer, true));
+        $certBase64 = trim($this->extractCertPemBase64($certPem));
 
-        // Agrega el nodo <Signature> al final de la factura
-        $objDSig->appendSignature($doc->documentElement);
+        $issuerName = $this->formatIssuerNameRfc2253($parsedCert['issuer'] ?? []);
+        $serialDecimal = isset($parsedCert['serialNumberHex'])
+            ? $this->hexToDecString((string) $parsedCert['serialNumberHex'])
+            : (string) ($parsedCert['serialNumber'] ?? '0');
 
-        return $doc->saveXML();
+        $modulus = trim(chunk_split(base64_encode($pkeyDetails['rsa']['n']), 76, "\n"));
+        $exponent = base64_encode($pkeyDetails['rsa']['e']);
+
+        $tz = new \DateTimeZone('America/Guayaquil');
+        $signingTime = (new \DateTimeImmutable('now', $tz))->format('Y-m-d\TH:i:sP');
+
+        // IDs únicos para XAdES-BES
+        $rnd = fn (): int => random_int(100000, 999999);
+        $signatureId = 'Signature' . $rnd();
+        $signedInfoId = 'Signature-SignedInfo' . $rnd();
+        $signedPropsId = 'SignedPropertiesID' . $rnd();
+        $signedPropsRefId = 'SignedProperties-' . $signatureId;
+        $certificateId = 'Certificate' . $rnd();
+        $objectId = $signatureId . '-Object' . $rnd();
+        $refComprobanteId = 'Reference-ID-' . $rnd();
+        $sigValueId = 'SignatureValue' . $rnd();
+
+        // 1. Canonicalizar comprobante original (sin firma) para Reference #comprobante
+        $doc = new \DOMDocument('1.0', 'UTF-8');
+        $doc->preserveWhiteSpace = false;
+        $doc->formatOutput = false;
+        if (! $doc->loadXML($xmlString)) {
+            throw new \RuntimeException('XML de factura inválido antes de firmar.');
+        }
+        $comprobanteDigest = base64_encode(sha1($doc->documentElement->C14N(false, false), true));
+
+        // 2. Construir y canonicalizar SignedProperties (etsi)
+        $xmlnsDs = 'http://www.w3.org/2000/09/xmldsig#';
+        $xmlnsEtsi = 'http://uri.etsi.org/01903/v1.3.2#';
+
+        $signedPropertiesXml =
+            '<etsi:SignedProperties xmlns:ds="' . $xmlnsDs . '" xmlns:etsi="' . $xmlnsEtsi . '" Id="' . $signedPropsRefId . '">'
+            . '<etsi:SignedSignatureProperties>'
+            . '<etsi:SigningTime>' . $signingTime . '</etsi:SigningTime>'
+            . '<etsi:SigningCertificate>'
+            . '<etsi:Cert>'
+            . '<etsi:CertDigest>'
+            . '<ds:DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/>'
+            . '<ds:DigestValue>' . $certDigest . '</ds:DigestValue>'
+            . '</etsi:CertDigest>'
+            . '<etsi:IssuerSerial>'
+            . '<ds:X509IssuerName>' . htmlspecialchars($issuerName, ENT_XML1, 'UTF-8') . '</ds:X509IssuerName>'
+            . '<ds:X509SerialNumber>' . $serialDecimal . '</ds:X509SerialNumber>'
+            . '</etsi:IssuerSerial>'
+            . '</etsi:Cert>'
+            . '</etsi:SigningCertificate>'
+            . '</etsi:SignedSignatureProperties>'
+            . '<etsi:SignedDataObjectProperties>'
+            . '<etsi:DataObjectFormat ObjectReference="#' . $refComprobanteId . '">'
+            . '<etsi:Description>contenido comprobante</etsi:Description>'
+            . '<etsi:MimeType>text/xml</etsi:MimeType>'
+            . '</etsi:DataObjectFormat>'
+            . '</etsi:SignedDataObjectProperties>'
+            . '</etsi:SignedProperties>';
+
+        $spDoc = new \DOMDocument('1.0', 'UTF-8');
+        $spDoc->loadXML($signedPropertiesXml);
+        $signedPropsDigest = base64_encode(sha1($spDoc->documentElement->C14N(false, false), true));
+
+        // 3. Construir y canonicalizar KeyInfo
+        $keyInfoXml =
+            '<ds:KeyInfo xmlns:ds="' . $xmlnsDs . '" xmlns:etsi="' . $xmlnsEtsi . '" Id="' . $certificateId . '">'
+            . '<ds:X509Data>'
+            . '<ds:X509Certificate>' . "\n" . $certBase64 . "\n" . '</ds:X509Certificate>'
+            . '</ds:X509Data>'
+            . '<ds:KeyValue>'
+            . '<ds:RSAKeyValue>'
+            . '<ds:Modulus>' . "\n" . $modulus . "\n" . '</ds:Modulus>'
+            . '<ds:Exponent>' . $exponent . '</ds:Exponent>'
+            . '</ds:RSAKeyValue>'
+            . '</ds:KeyValue>'
+            . '</ds:KeyInfo>';
+
+        $kiDoc = new \DOMDocument('1.0', 'UTF-8');
+        $kiDoc->loadXML($keyInfoXml);
+        $keyInfoDigest = base64_encode(sha1($kiDoc->documentElement->C14N(false, false), true));
+
+        // 4. Construir y canonicalizar SignedInfo con las 3 referencias requeridas por el SRI
+        $signedInfoXml =
+            '<ds:SignedInfo xmlns:ds="' . $xmlnsDs . '" xmlns:etsi="' . $xmlnsEtsi . '" Id="' . $signedInfoId . '">'
+            . '<ds:CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/>'
+            . '<ds:SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/>'
+            . '<ds:Reference Id="' . $signedPropsId . '" Type="http://uri.etsi.org/01903#SignedProperties" URI="#' . $signedPropsRefId . '">'
+            . '<ds:DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/>'
+            . '<ds:DigestValue>' . $signedPropsDigest . '</ds:DigestValue>'
+            . '</ds:Reference>'
+            . '<ds:Reference URI="#' . $certificateId . '">'
+            . '<ds:DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/>'
+            . '<ds:DigestValue>' . $keyInfoDigest . '</ds:DigestValue>'
+            . '</ds:Reference>'
+            . '<ds:Reference Id="' . $refComprobanteId . '" URI="#comprobante">'
+            . '<ds:Transforms>'
+            . '<ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>'
+            . '</ds:Transforms>'
+            . '<ds:DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/>'
+            . '<ds:DigestValue>' . $comprobanteDigest . '</ds:DigestValue>'
+            . '</ds:Reference>'
+            . '</ds:SignedInfo>';
+
+        $siDoc = new \DOMDocument('1.0', 'UTF-8');
+        $siDoc->loadXML($signedInfoXml);
+        $signedInfoC14n = $siDoc->documentElement->C14N(false, false);
+
+        // 5. Firmar SignedInfo canonicalizado con RSA-SHA1
+        $rawSig = '';
+        if (! openssl_sign($signedInfoC14n, $rawSig, $pkeyResource, OPENSSL_ALGO_SHA1)) {
+            throw new \RuntimeException('No se pudo generar la firma RSA-SHA1.');
+        }
+        $signatureValue = trim(chunk_split(base64_encode($rawSig), 76, "\n"));
+
+        // 6. Ensamblar nodo <ds:Signature> XAdES-BES (sin redeclarar xmlns en hijos para mantener C14N idéntico)
+        $signedInfoInner = preg_replace('/^<ds:SignedInfo[^>]*>/', '<ds:SignedInfo Id="' . $signedInfoId . '">', $signedInfoXml);
+        $keyInfoInner = preg_replace('/^<ds:KeyInfo[^>]*>/', '<ds:KeyInfo Id="' . $certificateId . '">', $keyInfoXml);
+        $signedPropsInner = preg_replace('/^<etsi:SignedProperties[^>]*>/', '<etsi:SignedProperties Id="' . $signedPropsRefId . '">', $signedPropertiesXml);
+
+        $signatureBlock =
+            '<ds:Signature xmlns:ds="' . $xmlnsDs . '" xmlns:etsi="' . $xmlnsEtsi . '" Id="' . $signatureId . '">'
+            . $signedInfoInner
+            . '<ds:SignatureValue Id="' . $sigValueId . '">' . "\n" . $signatureValue . "\n" . '</ds:SignatureValue>'
+            . $keyInfoInner
+            . '<ds:Object Id="' . $objectId . '">'
+            . '<etsi:QualifyingProperties Target="#' . $signatureId . '">'
+            . $signedPropsInner
+            . '</etsi:QualifyingProperties>'
+            . '</ds:Object>'
+            . '</ds:Signature>';
+
+        $sigFragment = new \DOMDocument('1.0', 'UTF-8');
+        $sigFragment->loadXML($signatureBlock);
+        $imported = $doc->importNode($sigFragment->documentElement, true);
+        $doc->documentElement->appendChild($imported);
+
+        return $doc->saveXML() ?: '';
+    }
+
+    private function getEndpoint(string $service): string
+    {
+        $env = $this->config['environment'] === '2' ? '2' : '1';
+        return self::ENDPOINTS[$env][$service];
+    }
+
+    private function soapPost(string $url, string $envelope): string
+    {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $envelope,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: text/xml; charset=utf-8',
+                'SOAPAction: ""',
+                'Content-Length: ' . strlen($envelope),
+            ],
+        ]);
+        $response = curl_exec($ch);
+        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+
+        if ($response === false) {
+            throw new \RuntimeException('Error de conexión SOAP con el SRI: ' . $err);
+        }
+        if ($httpCode >= 500) {
+            throw new \RuntimeException('El webservice del SRI devolvió HTTP ' . $httpCode);
+        }
+        return (string) $response;
+    }
+
+    private function extractSoapMensajes(\SimpleXMLElement $root): array
+    {
+        $mensajes = [];
+        $nodes = $root->xpath('//*[local-name()="mensaje"]');
+        if (! is_array($nodes)) {
+            return [];
+        }
+        foreach ($nodes as $n) {
+            $item = [
+                'identificador' => (string) ($n->xpath('./*[local-name()="identificador"]')[0] ?? ''),
+                'mensaje' => (string) ($n->xpath('./*[local-name()="mensaje"]')[0] ?? ''),
+                'informacionAdicional' => (string) ($n->xpath('./*[local-name()="informacionAdicional"]')[0] ?? ''),
+                'tipo' => (string) ($n->xpath('./*[local-name()="tipo"]')[0] ?? ''),
+            ];
+            if ($item['mensaje'] !== '' || $item['identificador'] !== '') {
+                $mensajes[] = $item;
+            }
+        }
+        return $mensajes;
+    }
+
+    /**
+     * Envía el XML firmado al webservice RecepcionComprobantesOffline del SRI.
+     */
+    public function enviarRecepcion(string $xmlFirmado): array
+    {
+        $xmlB64 = base64_encode($xmlFirmado);
+        $envelope =
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            . '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ec="http://ec.gob.sri.ws.recepcion">'
+            . '<soapenv:Header/>'
+            . '<soapenv:Body>'
+            . '<ec:validarComprobante>'
+            . '<xml>' . $xmlB64 . '</xml>'
+            . '</ec:validarComprobante>'
+            . '</soapenv:Body>'
+            . '</soapenv:Envelope>';
+
+        $raw = $this->soapPost($this->getEndpoint('recepcion'), $envelope);
+        $xml = @simplexml_load_string($raw);
+        if ($xml === false) {
+            return [
+                'estado' => 'ERROR',
+                'mensajes' => [['identificador' => 'SOAP', 'mensaje' => 'Respuesta XML inválida de recepción SRI', 'tipo' => 'ERROR', 'informacionAdicional' => substr($raw, 0, 300)]],
+                'raw' => $raw,
+            ];
+        }
+
+        $estadoNodes = $xml->xpath('//*[local-name()="estado"]');
+        $estado = $estadoNodes ? strtoupper(trim((string) $estadoNodes[0])) : 'DESCONOCIDO';
+
+        return [
+            'estado' => $estado,
+            'mensajes' => $this->extractSoapMensajes($xml),
+            'raw' => $raw,
+        ];
+    }
+
+    /**
+     * Consulta la autorización en AutorizacionComprobantesOffline usando la clave de acceso.
+     */
+    public function consultarAutorizacion(string $claveAcceso): array
+    {
+        $envelope =
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            . '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ec="http://ec.gob.sri.ws.autorizacion">'
+            . '<soapenv:Header/>'
+            . '<soapenv:Body>'
+            . '<ec:autorizacionComprobante>'
+            . '<claveAccesoComprobante>' . htmlspecialchars($claveAcceso, ENT_XML1, 'UTF-8') . '</claveAccesoComprobante>'
+            . '</ec:autorizacionComprobante>'
+            . '</soapenv:Body>'
+            . '</soapenv:Envelope>';
+
+        $raw = $this->soapPost($this->getEndpoint('autorizacion'), $envelope);
+        $xml = @simplexml_load_string($raw);
+        if ($xml === false) {
+            return [
+                'estado' => 'ERROR',
+                'numeroAutorizacion' => '',
+                'fechaAutorizacion' => '',
+                'comprobante' => '',
+                'mensajes' => [['identificador' => 'SOAP', 'mensaje' => 'Respuesta XML inválida de autorización SRI', 'tipo' => 'ERROR', 'informacionAdicional' => substr($raw, 0, 300)]],
+                'raw' => $raw,
+            ];
+        }
+
+        $authNode = $xml->xpath('//*[local-name()="autorizacion"]')[0] ?? null;
+        if (! $authNode) {
+            return [
+                'estado' => 'EN PROCESO',
+                'numeroAutorizacion' => '',
+                'fechaAutorizacion' => '',
+                'comprobante' => '',
+                'mensajes' => $this->extractSoapMensajes($xml),
+                'raw' => $raw,
+            ];
+        }
+
+        return [
+            'estado' => strtoupper(trim((string) ($authNode->xpath('./*[local-name()="estado"]')[0] ?? 'DESCONOCIDO'))),
+            'numeroAutorizacion' => (string) ($authNode->xpath('./*[local-name()="numeroAutorizacion"]')[0] ?? ''),
+            'fechaAutorizacion' => (string) ($authNode->xpath('./*[local-name()="fechaAutorizacion"]')[0] ?? ''),
+            'comprobante' => (string) ($authNode->xpath('./*[local-name()="comprobante"]')[0] ?? ''),
+            'mensajes' => $this->extractSoapMensajes($authNode),
+            'raw' => $raw,
+        ];
+    }
+
+    /**
+     * Flujo completo: generar XML -> firmar XAdES-BES -> Recepción SRI -> Autorización SRI
+     */
+    public function procesarConSri(array $poliza): array
+    {
+        $xmlFactura = $this->generarXmlFactura($poliza);
+        $sx = simplexml_load_string($xmlFactura);
+        $claveAcceso = (string) ($sx->infoTributaria->claveAcceso ?? '');
+
+        $xmlFirmado = $this->firmarXml($xmlFactura);
+        $recepcion = $this->enviarRecepcion($xmlFirmado);
+
+        $autorizacion = null;
+        if ($recepcion['estado'] === 'RECIBIDA' && $claveAcceso !== '') {
+            sleep(2);
+            $autorizacion = $this->consultarAutorizacion($claveAcceso);
+        }
+
+        return [
+            'claveAcceso' => $claveAcceso,
+            'xmlFirmado' => $xmlFirmado,
+            'recepcion' => $recepcion,
+            'autorizacion' => $autorizacion,
+        ];
     }
 
     private function loadCertificateData(): array
