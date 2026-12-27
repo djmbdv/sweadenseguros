@@ -241,9 +241,17 @@ class SriFacturacionService
             $prima = 100.00;
         }
 
+        $cscvsRate = isset($poliza['cscvs']) && is_numeric($poliza['cscvs']) ? (float) $poliza['cscvs'] : 0.0;
+        $sscRate = isset($poliza['ssc']) && is_numeric($poliza['ssc']) ? (float) $poliza['ssc'] : 0.0;
+        $dde = isset($poliza['dde']) && is_numeric($poliza['dde']) ? round((float) $poliza['dde'], 2) : 0.0;
+
+        $cscvs = round($prima * $cscvsRate, 2);
+        $ssc = round($prima * $sscRate, 2);
+        $subtotal = round($prima + $cscvs + $ssc + $dde, 2);
+
         $ivaCfg = $this->resolveIvaConfig($poliza);
-        $ivaValor = round($prima * $ivaCfg['rate'], 2);
-        $importeTotal = round($prima + $ivaValor, 2);
+        $ivaValor = round($subtotal * $ivaCfg['rate'], 2);
+        $importeTotal = round($subtotal + $ivaValor, 2);
 
         $comprador = trim((string) ($poliza['a_favor'] ?? 'Consumidor Final'));
         if ($comprador === '') {
@@ -294,7 +302,7 @@ class SriFacturacionService
         $this->appendXmlElement($document, $infoFactura, 'tipoIdentificacionComprador', $tipoIdentificacion);
         $this->appendXmlElement($document, $infoFactura, 'razonSocialComprador', $comprador);
         $this->appendXmlElement($document, $infoFactura, 'identificacionComprador', $identificacion);
-        $this->appendXmlElement($document, $infoFactura, 'totalSinImpuestos', number_format($prima, 2, '.', ''));
+        $this->appendXmlElement($document, $infoFactura, 'totalSinImpuestos', number_format($subtotal, 2, '.', ''));
         $this->appendXmlElement($document, $infoFactura, 'totalDescuento', '0.00');
 
         $totalConImpuestos = $document->createElement('totalConImpuestos');
@@ -303,7 +311,7 @@ class SriFacturacionService
         $totalConImpuestos->appendChild($totalImpuesto);
         $this->appendXmlElement($document, $totalImpuesto, 'codigo', '2');
         $this->appendXmlElement($document, $totalImpuesto, 'codigoPorcentaje', $ivaCfg['codigoPorcentaje']);
-        $this->appendXmlElement($document, $totalImpuesto, 'baseImponible', number_format($prima, 2, '.', ''));
+        $this->appendXmlElement($document, $totalImpuesto, 'baseImponible', number_format($subtotal, 2, '.', ''));
         $this->appendXmlElement($document, $totalImpuesto, 'valor', number_format($ivaValor, 2, '.', ''));
 
         $this->appendXmlElement($document, $infoFactura, 'propina', '0.00');
@@ -325,9 +333,9 @@ class SriFacturacionService
         $this->appendXmlElement($document, $detalle, 'codigoPrincipal', 'TRN-' . ($poliza['poliza'] ?? '1'));
         $this->appendXmlElement($document, $detalle, 'descripcion', $descripcion);
         $this->appendXmlElement($document, $detalle, 'cantidad', '1.000000');
-        $this->appendXmlElement($document, $detalle, 'precioUnitario', number_format($prima, 6, '.', ''));
+        $this->appendXmlElement($document, $detalle, 'precioUnitario', number_format($subtotal, 6, '.', ''));
         $this->appendXmlElement($document, $detalle, 'descuento', '0.00');
-        $this->appendXmlElement($document, $detalle, 'precioTotalSinImpuesto', number_format($prima, 2, '.', ''));
+        $this->appendXmlElement($document, $detalle, 'precioTotalSinImpuesto', number_format($subtotal, 2, '.', ''));
 
         $impuestos = $document->createElement('impuestos');
         $detalle->appendChild($impuestos);
@@ -336,7 +344,7 @@ class SriFacturacionService
         $this->appendXmlElement($document, $impuesto, 'codigo', '2');
         $this->appendXmlElement($document, $impuesto, 'codigoPorcentaje', $ivaCfg['codigoPorcentaje']);
         $this->appendXmlElement($document, $impuesto, 'tarifa', $ivaCfg['tarifa']);
-        $this->appendXmlElement($document, $impuesto, 'baseImponible', number_format($prima, 2, '.', ''));
+        $this->appendXmlElement($document, $impuesto, 'baseImponible', number_format($subtotal, 2, '.', ''));
         $this->appendXmlElement($document, $impuesto, 'valor', number_format($ivaValor, 2, '.', ''));
 
         $clienteEmail = trim((string) ($poliza['cliente_email'] ?? ''));
