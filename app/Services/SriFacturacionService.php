@@ -314,7 +314,7 @@ class SriFacturacionService
         );
 
         $objKey = new \RobRichards\XMLSecLibs\XMLSecurityKey(\RobRichards\XMLSecLibs\XMLSecurityKey::RSA_SHA1, array('type' => 'private'));
-        $objKey->loadKey($privateKey);
+        $objKey->loadKey($certs['pkey']);
 
         $objDSig->sign($objKey, $doc->documentElement);
         
