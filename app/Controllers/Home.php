@@ -7,7 +7,6 @@ use Config\Services;
 use setasign\Fpdi\Fpdi;
 use setasign\Fpdi\PdfReader;
 
-use chillerlan\QRCode\{QRCode, QROptions};
 use chillerlan\QRCode\Data\QRMatrix;
 use chillerlan\QRCode\Common\EccLevel;
 
@@ -16,6 +15,94 @@ class Home extends BaseController
     private const HISTORY_PAGE_SIZE = 25;
     private const DOCUMENT_MIME_TYPE = 'application/pdf';
     private const HISTORY_SEARCH_LIMIT = 25;
+
+    private function getStringRequestVar(string $key): string
+    {
+        return trim((string) $this->request->getVar($key));
+    }
+
+    private function getPolizaPayload(): array
+    {
+        return [
+            'poliza' => $this->request->getVar('poliza'),
+            'aplicacion' => $this->request->getVar('aplicacion'),
+            'a_favor' => $this->request->getVar('a_favor'),
+            'cliente_ruc' => $this->getStringRequestVar('cliente_ruc'),
+            'cliente_email' => strtolower($this->getStringRequestVar('cliente_email')),
+            'cliente_direccion' => $this->getStringRequestVar('cliente_direccion'),
+            'cliente_telefono' => $this->getStringRequestVar('cliente_telefono'),
+            'cliente_ciudad' => $this->getStringRequestVar('cliente_ciudad'),
+            'cliente_observaciones_facturacion' => $this->getStringRequestVar('cliente_observaciones_facturacion'),
+            'desde' => $this->request->getVar('desde'),
+            'hasta' => $this->request->getVar('hasta'),
+            'sobre' => $this->request->getVar('sobre'),
+            'anunciado' => $this->request->getVar('anunciado'),
+            'lugar' => $this->request->getVar('lugar'),
+            'marca' => $this->request->getVar('marca'),
+            'nos' => $this->request->getVar('nos'),
+            'peso' => $this->request->getVar('peso'),
+            'bultos' => $this->request->getVar('bultos'),
+            'contenido' => $this->request->getVar('contenido'),
+            'asegurado' => $this->request->getVar('asegurado'),
+            'porcentaje' => $this->request->getVar('porcentaje'),
+            'embarcado_por' => $this->request->getVar('embarcado_por'),
+            'cscvs' => $this->request->getVar('cscvs'),
+            'ssc' => $this->request->getVar('ssc'),
+            'iva' => $this->request->getVar('iva'),
+            'dde' => $this->request->getVar('dde'),
+            'estado' => $this->request->getVar('estado'),
+            'observaciones' => $this->request->getVar('observaciones'),
+        ];
+    }
+
+    private function validatePolizaPayload(array $data): ?array
+    {
+        if ($data['cliente_ruc'] === '') {
+            return [
+                'status' => 400,
+                'message' => 'El RUC del cliente es obligatorio.',
+            ];
+        }
+
+        if ($data['cliente_email'] === '') {
+            return [
+                'status' => 400,
+                'message' => 'El email del cliente es obligatorio.',
+            ];
+        }
+
+        if (! filter_var($data['cliente_email'], FILTER_VALIDATE_EMAIL)) {
+            return [
+                'status' => 400,
+                'message' => 'El email del cliente no es valido.',
+            ];
+        }
+
+        return null;
+    }
+
+    private function parseRecipientEmails(string $recipientInput): array
+    {
+        if ($recipientInput === '') {
+            return [];
+        }
+
+        $parts = preg_split('/[\s,;]+/', $recipientInput) ?: [];
+        $recipients = [];
+        $seenRecipients = [];
+
+        foreach ($parts as $part) {
+            $email = strtolower(trim($part));
+            if ($email === '' || isset($seenRecipients[$email])) {
+                continue;
+            }
+
+            $recipients[] = $email;
+            $seenRecipients[$email] = true;
+        }
+
+        return $recipients;
+    }
 
     public function index()
     {
@@ -51,10 +138,21 @@ class Home extends BaseController
     private function formatHistoryPolizas(array $polizas): array
     {
         return array_map(static function (array $poliza): array {
+            $fecha = ! empty($poliza['create_at']) ? date('d/m/Y', strtotime((string) $poliza['create_at'])) : '';
+            $polizaNum = (string) ($poliza['poliza'] ?? '');
+            $aplicacion = (string) ($poliza['aplicacion'] ?? '');
+            $aFavor = trim((string) ($poliza['a_favor'] ?? ''));
+            $estado = trim((string) ($poliza['estado'] ?? ''));
+
             return [
-                'href' => '/poliza/' . $poliza['aplicacion'],
-                'label' => date('d/m/Y', strtotime($poliza['create_at'])) . ' ' . $poliza['poliza'] . ' ' . $poliza['aplicacion'],
-                'aplicacion' => (string) $poliza['aplicacion'],
+                'href' => '/poliza/' . $aplicacion,
+                'label' => trim($fecha . ' ' . $polizaNum . ' ' . $aplicacion),
+                'aplicacion' => $aplicacion,
+                'poliza' => $polizaNum,
+                'a_favor' => $aFavor,
+                'fecha' => $fecha,
+                'estado' => $estado,
+                'cliente_ruc' => trim((string) ($poliza['cliente_ruc'] ?? '')),
             ];
         }, $polizas);
     }
@@ -75,7 +173,7 @@ class Home extends BaseController
             ]);
         }
 
-        $normalizedQuery = preg_replace('/\s+/', ' ', $query);
+        $normalizedQuery = preg_replace('/\s+/', ' ', ltrim($query, '#'));
         $searchTerm = trim((string) $normalizedQuery);
 
         $polizaModel = new \App\Models\PolizaModel();
@@ -85,6 +183,14 @@ class Home extends BaseController
                 ->orLike('aplicacion', $searchTerm)
                 ->orLike('a_favor', $searchTerm)
                 ->orLike('create_at', $searchTerm)
+                ->orLike('cliente_ruc', $searchTerm)
+                ->orLike('cliente_email', $searchTerm)
+                ->orLike('cliente_ciudad', $searchTerm)
+                ->orLike('estado', $searchTerm)
+                ->orLike('embarcado_por', $searchTerm)
+                ->orLike('contenido', $searchTerm)
+                ->orLike('lugar', $searchTerm)
+                ->orLike('marca', $searchTerm)
             ->groupEnd()
             ->orderBy('create_at', 'DESC')
             ->orderBy('aplicacion', 'DESC');
@@ -114,6 +220,11 @@ class Home extends BaseController
                 'label' => 'Reverso',
                 'route' => '/pdf3/' . $aplicacion,
                 'filename' => 'reverso-poliza-' . $aplicacion . '.pdf',
+            ],
+            'certificacion' => [
+                'label' => 'Certificación',
+                'route' => '/pdf4/' . $aplicacion,
+                'filename' => 'certificacion-poliza-' . $aplicacion . '.pdf',
             ],
         ];
     }
@@ -167,6 +278,7 @@ class Home extends BaseController
             'documento' => $this->buildPdf1Document($polizaId, $outputPath),
             'frontal' => $this->buildPdf2Document($polizaId, $outputPath),
             'reverso' => $this->buildPdf3Document($polizaId, $outputPath),
+            'certificacion' => $this->buildPdf4Document($polizaId, $outputPath),
             default => null,
         };
     }
@@ -196,9 +308,11 @@ class Home extends BaseController
     {
         $imgFile = WRITEPATH . 'uploads/' . uniqid('firma_', true) . '.png';
         $imgFileVerification = WRITEPATH . 'uploads/' . uniqid('verificacion_', true) . '.png';
+        $imgFileTributario = null;
 
-        $dataUri = (new QRCode())->render('FIRMADO POR SWEADEN');
-        $dataUriVerification = (new QRCode())->render(base_url() . '/verify/' . md5($polizaId));
+        $branding = branding_config();
+        $dataUri = $this->renderQrCode($branding['signedQrText']);
+        $dataUriVerification = $this->renderQrCode(app_url('verify/' . md5($polizaId)));
         $encodedImg = explode(',', $dataUri)[1] ?? null;
         $encodedVerificationImg = explode(',', $dataUriVerification)[1] ?? null;
 
@@ -225,17 +339,106 @@ class Home extends BaseController
                 return null;
             }
 
+            $facturaData = $this->loadFacturaSriData((int) ($poliza['aplicacion'] ?? $polizaId));
+            if ($facturaData !== null) {
+                $tributaryQrDataUri = $this->renderQrCode($facturaData['claveAcceso']);
+                $encodedTributaryQr = explode(',', $tributaryQrDataUri)[1] ?? null;
+                if ($encodedTributaryQr !== null) {
+                    $decodedTributaryQr = base64_decode($encodedTributaryQr, true);
+                    if ($decodedTributaryQr !== false) {
+                        $candidateTributarioPath = WRITEPATH . 'uploads/' . uniqid('tributario_', true) . '.png';
+                        if (file_put_contents($candidateTributarioPath, $decodedTributaryQr) !== false) {
+                            $imgFileTributario = $candidateTributarioPath;
+                        } else {
+                            @unlink($candidateTributarioPath);
+                        }
+                    }
+                }
+            }
+
             $pdf = new Fpdi();
-            $pdf->setSourceFile(FCPATH . 'formato_sweaden.pdf');
+            $pdf->setSourceFile(branding_public_path($branding['policyTemplate']));
             $pageId = $pdf->importPage(1, PdfReader\PageBoundaries::MEDIA_BOX);
             $prima = $poliza['porcentaje'] * $poliza['asegurado'] / 100.0;
 
             $pdf->addPage();
             $pdf->useTemplate($pageId, ['adjustPageSize' => true]);
-            $pdf->SetXY(250, 158);
-            $pdf->Image($imgFile, null, null, 20, 20);
             $pdf->SetXY(55, 16);
             $pdf->Image($imgFileVerification, null, null, 25, 25);
+            if ($facturaData !== null) {
+                $panelX = 240;
+                $panelY = 160;
+                $panelWidth = 44;
+                $panelHeight = 21;
+                $qrX = 267;
+                $qrY = 163;
+                $qrSize = 14;
+
+                $pdf->SetDrawColor(95, 95, 95);
+                $pdf->SetFillColor(255, 255, 255);
+                $pdf->Rect($panelX, $panelY, $panelWidth, $panelHeight);
+                $pdf->Line($panelX + 23, $panelY, $panelX + 23, $panelY + $panelHeight);
+                $pdf->Line($panelX, $panelY + 10.9, $panelX + 23, $panelY + 10.9);
+
+                $pdf->SetFont('Helvetica', '');
+                $pdf->SetFontSize(4.2);
+                $pdf->SetXY($panelX + 1.6, $panelY + 1.9);
+                $pdf->SetFont('Helvetica', 'B');
+                $pdf->SetXY($panelX + 1.6, $panelY + 2);
+                $pdf->Cell(13, 2.5, $facturaData['numeroFactura'], 0, 0, 'L');
+
+                $pdf->SetFont('Helvetica', '');
+                $pdf->SetXY($panelX + 1.6, $panelY + 5.5);
+                $pdf->Cell(7.5, 2.5, 'Amb.', 0, 0, 'L');
+                $pdf->SetFont('Helvetica', 'B');
+                $pdf->SetXY($panelX + 8.8, $panelY + 5.7);
+                $pdf->Cell(10, 2.5, $facturaData['ambiente'], 0, 0, 'L');
+
+                $pdf->SetFont('Helvetica', '');
+                $pdf->SetXY($panelX + 1.6, $panelY + 8);
+                $pdf->Cell(7.5, 2.5, 'Fecha', 0, 0, 'L');
+                $pdf->SetFont('Helvetica', 'B');
+                $pdf->SetXY($panelX + 8.8, $panelY + 8);
+                $pdf->Cell(10, 2.5, $facturaData['fechaEmision'] !== '' ? $facturaData['fechaEmision'] : 'N/D', 0, 0, 'L');
+
+                $pdf->SetFont('Helvetica', 'B');
+                $pdf->SetFontSize(4.1);
+                $pdf->SetXY($panelX + 1.6, $panelY + 12.2);
+                $pdf->Cell(15, 2.4, 'VALIDACION SRI', 0, 0, 'L');
+                $pdf->SetFont('Courier', '');
+                $pdf->SetFontSize(3.5);
+                $pdf->SetXY($panelX + 1.6, $panelY + 14.6);
+                $pdf->MultiCell(19.5, 1.9, $this->formatFacturaClaveAcceso($facturaData['claveAcceso']), 0, 'L');
+
+                $qrFileToUse = $imgFileTributario ?? $imgFile;
+                $pdf->Rect($qrX - 0.8, $qrY - 0.8, $qrSize + 1.6, $qrSize + 1.6);
+                $pdf->Image($qrFileToUse, $qrX, $qrY, $qrSize, $qrSize);
+            } else {
+                $panelX = 230;
+                $panelY = 157;
+                $panelWidth = 56;
+                $panelHeight = 24;
+                $sealQrSize = 14;
+                $sealQrX = $panelX + 2.5;
+                $sealQrY = $panelY + 5.5;
+
+                $pdf->SetDrawColor(23, 52, 92);
+                $pdf->SetFillColor(255, 255, 255);
+                $pdf->Rect($panelX, $panelY, $panelWidth, $panelHeight, 'DF');
+                $pdf->SetTextColor(23, 52, 92);
+                $pdf->SetFont('Helvetica', 'B', 4.8);
+                $pdf->SetXY($panelX, $panelY + 1.2);
+                $pdf->Cell($panelWidth, 3, $this->pdfIso('FIRMA ELECTRÓNICA AUTORIZADA'), 0, 0, 'C');
+                $pdf->Image($imgFile, $sealQrX, $sealQrY, $sealQrSize, $sealQrSize);
+                $pdf->SetFont('Helvetica', 'B', 5.2);
+                $pdf->SetXY($panelX + 18, $panelY + 6.5);
+                $pdf->MultiCell($panelWidth - 19.5, 2.7, $this->pdfIso($branding['legalName']), 0, 'L');
+                $pdf->SetFont('Helvetica', '', 4.3);
+                $pdf->SetTextColor(71, 85, 105);
+                $pdf->SetXY($panelX + 18, $panelY + 13.8);
+                $pdf->MultiCell($panelWidth - 19.5, 2.4, $this->pdfIso('Poliza: ' . str_pad((string) $poliza['poliza'], 6, '0', STR_PAD_LEFT) . "\n" . date('d/m/Y H:i')), 0, 'L');
+                $pdf->SetTextColor(0, 0, 0);
+            }
             $pdf->SetFont('Helvetica');
             $pdf->SetXY(30, 36);
             $pdf->SetFontSize(10);
@@ -314,13 +517,60 @@ class Home extends BaseController
         } finally {
             @unlink($imgFile);
             @unlink($imgFileVerification);
+            if ($imgFileTributario !== null) {
+                @unlink($imgFileTributario);
+            }
         }
+    }
+
+    private function loadFacturaSriData(int $aplicacion): ?array
+    {
+        $filePath = WRITEPATH . 'uploads/factura_firmada_' . $aplicacion . '.xml';
+        if (! is_file($filePath) || ! is_readable($filePath)) {
+            return null;
+        }
+
+        $previousUseInternalErrors = libxml_use_internal_errors(true);
+        try {
+            $xml = simplexml_load_file($filePath);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previousUseInternalErrors);
+        }
+
+        if ($xml === false || ! isset($xml->infoTributaria)) {
+            return null;
+        }
+
+        $estab = trim((string) ($xml->infoTributaria->estab ?? ''));
+        $ptoEmi = trim((string) ($xml->infoTributaria->ptoEmi ?? ''));
+        $secuencial = trim((string) ($xml->infoTributaria->secuencial ?? ''));
+        $numeroFactura = trim(implode('-', array_filter([$estab, $ptoEmi, $secuencial], static function (string $value): bool {
+            return $value !== '';
+        })));
+
+        return [
+            'claveAcceso' => trim((string) ($xml->infoTributaria->claveAcceso ?? '')),
+            'numeroFactura' => $numeroFactura !== '' ? $numeroFactura : 'No disponible',
+            'ambiente' => ((string) ($xml->infoTributaria->ambiente ?? '1')) === '2' ? 'PRODUCCION' : 'PRUEBAS',
+            'fechaEmision' => trim((string) ($xml->infoFactura->fechaEmision ?? '')),
+        ];
+    }
+
+    private function formatFacturaClaveAcceso(string $claveAcceso): string
+    {
+        $claveAcceso = preg_replace('/\s+/', '', trim($claveAcceso)) ?? '';
+        if ($claveAcceso === '') {
+            return 'No disponible';
+        }
+
+        return trim(implode("\n", str_split($claveAcceso, 16)));
     }
 
     private function buildPdf2Document(int $polizaId, ?string $outputPath = null): ?array
     {
         $imgFile = WRITEPATH . 'uploads/' . uniqid('frontal_', true) . '.png';
-        $dataUri = (new QRCode())->render(base_url() . '/verify/' . md5($polizaId));
+        $dataUri = $this->renderQrCode(app_url('verify/' . md5($polizaId)));
         $encodedImg = explode(',', $dataUri)[1] ?? null;
         if ($encodedImg === null) {
             return null;
@@ -359,7 +609,7 @@ class Home extends BaseController
     private function buildPdf3Document(int $polizaId, ?string $outputPath = null): ?array
     {
         $imgFile = WRITEPATH . 'uploads/' . uniqid('reverso_', true) . '.png';
-        $dataUri = (new QRCode())->render(base_url() . '/verify/' . md5($polizaId));
+        $dataUri = $this->renderQrCode(app_url('verify/' . md5($polizaId)));
         $encodedImg = explode(',', $dataUri)[1] ?? null;
         if ($encodedImg === null) {
             return null;
@@ -401,7 +651,23 @@ class Home extends BaseController
 
         $recipient = trim((string) ($payload['email'] ?? ''));
         $documentKey = strtolower(trim((string) ($payload['documentKey'] ?? '')));
+        $documentKeys = $payload['documentKeys'] ?? [];
         $aplicacion = (int) ($payload['aplicacion'] ?? 0);
+        $recipients = $this->parseRecipientEmails($recipient);
+
+        if (! is_array($documentKeys)) {
+            $documentKeys = [];
+        }
+
+        $documentKeys = array_values(array_unique(array_filter(array_map(static function ($key): string {
+            return strtolower(trim((string) $key));
+        }, $documentKeys), static function (string $key): bool {
+            return $key !== '';
+        })));
+
+        if ($documentKey === '' && $documentKeys !== []) {
+            $documentKey = 'seleccionados';
+        }
 
         if ($aplicacion <= 0 || $documentKey === '' || $recipient === '') {
             return $this->response->setStatusCode(400)->setJSON([
@@ -409,15 +675,45 @@ class Home extends BaseController
             ]);
         }
 
-        if (! filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+        if ($recipients === []) {
             return $this->response->setStatusCode(400)->setJSON([
-                'message' => 'El correo indicado no es valido.',
+                'message' => 'Debe indicar al menos un correo valido.',
+            ]);
+        }
+
+        $invalidRecipients = array_values(array_filter($recipients, static function (string $email): bool {
+            return ! filter_var($email, FILTER_VALIDATE_EMAIL);
+        }));
+
+        if ($invalidRecipients !== []) {
+            return $this->response->setStatusCode(400)->setJSON([
+                'message' => 'Hay correos invalidos en la lista: ' . implode(', ', $invalidRecipients) . '.',
             ]);
         }
 
         $documents = $this->getDocumentDefinitions($aplicacion);
         $isBulkSend = $documentKey === 'todos';
-        if (! $isBulkSend && ! isset($documents[$documentKey])) {
+        $isSelectionSend = $documentKey === 'seleccionados';
+
+        if ($isSelectionSend && $documentKeys === []) {
+            return $this->response->setStatusCode(400)->setJSON([
+                'message' => 'Debe seleccionar al menos un documento para enviar.',
+            ]);
+        }
+
+        if ($isSelectionSend) {
+            $invalidKeys = array_values(array_filter($documentKeys, static function (string $key) use ($documents): bool {
+                return ! isset($documents[$key]);
+            }));
+
+            if ($invalidKeys !== []) {
+                return $this->response->setStatusCode(404)->setJSON([
+                    'message' => 'Hay documentos no reconocidos en la selección: ' . implode(', ', $invalidKeys) . '.',
+                ]);
+            }
+        }
+
+        if (! $isBulkSend && ! $isSelectionSend && ! isset($documents[$documentKey])) {
             return $this->response->setStatusCode(404)->setJSON([
                 'message' => 'El documento solicitado no existe.',
             ]);
@@ -441,8 +737,9 @@ class Home extends BaseController
 
         $email = Services::email();
         $email->clear(true);
-        $email->setFrom($emailConfig->fromEmail, $emailConfig->fromName ?: 'Sweaden Seguros');
-        $email->setTo($recipient);
+        $branding = branding_config();
+        $email->setFrom($emailConfig->fromEmail, $emailConfig->fromName ?: $branding['companyName']);
+        $email->setTo($recipients);
         if (! empty($emailConfig->replicaEmail) && filter_var($emailConfig->replicaEmail, FILTER_VALIDATE_EMAIL)) {
             $email->setBCC($emailConfig->replicaEmail);
         }
@@ -450,6 +747,13 @@ class Home extends BaseController
         $attachments = [];
         if ($isBulkSend) {
             $attachments = $this->storeAllPdfAttachments($aplicacion) ?? [];
+        } elseif ($isSelectionSend) {
+            foreach ($documentKeys as $selectedKey) {
+                $attachment = $this->storePdfAttachment($selectedKey, $aplicacion);
+                if ($attachment !== null) {
+                    $attachments[] = $attachment;
+                }
+            }
         } else {
             $singleAttachment = $this->storePdfAttachment($documentKey, $aplicacion);
             if ($singleAttachment !== null) {
@@ -469,11 +773,24 @@ class Home extends BaseController
                 "Documentos de la poliza " . $poliza['poliza'] .
                 " y aplicacion " . $poliza['aplicacion'] . ".\n\n" .
                 "Los PDF van adjuntos en este correo.\n\n" .
-                "Mensaje enviado desde Sweaden Seguros."
+                'Mensaje enviado desde ' . $branding['companyName'] . '.'
+            );
+        } elseif ($isSelectionSend) {
+            $selectedLabels = array_map(static function (string $key) use ($documents): string {
+                return $documents[$key]['label'];
+            }, $documentKeys);
+
+            $email->setSubject('Documentos seleccionados de la poliza ' . $poliza['poliza']);
+            $email->setMessage(
+                "Hola,\n\n" .
+                "Se comparten los siguientes documentos de la poliza " . $poliza['poliza'] .
+                " y aplicacion " . $poliza['aplicacion'] . ":\n- " . implode("\n- ", $selectedLabels) . "\n\n" .
+                "Los PDF van adjuntos en este correo.\n\n" .
+                'Mensaje enviado desde ' . $branding['companyName'] . '.'
             );
         } else {
             $document = $documents[$documentKey];
-            $documentUrl = base_url(ltrim($document['route'], '/'));
+            $documentUrl = app_url(ltrim($document['route'], '/'));
             $email->setSubject($document['label'] . ' de la poliza ' . $poliza['poliza']);
             $email->setMessage(
                 "Hola,\n\n" .
@@ -481,7 +798,7 @@ class Home extends BaseController
                 " y aplicacion " . $poliza['aplicacion'] . ".\n\n" .
                 "Puede abrirlo en el siguiente enlace:\n" . $documentUrl . "\n\n" .
                 "Tambien se adjunta el PDF en este correo.\n\n" .
-                "Mensaje enviado desde Sweaden Seguros."
+                'Mensaje enviado desde ' . $branding['companyName'] . '.'
             );
         }
 
@@ -502,79 +819,39 @@ class Home extends BaseController
         }
 
         return $this->response->setJSON([
-            'message' => 'Correo enviado a ' . $recipient . '.',
+            'message' => 'Correo enviado a ' . implode(', ', $recipients) . '.',
         ]);
     }
 
     public function save(){
-        $db = \Config\Database::connect();
         $polizaModel = new \App\Models\PolizaModel();
-        $scaped =  $db->escapeString( $this->request->getVar("anunciado"));
-        $data = [
-            "poliza" => $this->request->getVar('poliza'),
-            "aplicacion" => $this->request->getVar('aplicacion'),
-            "a_favor" => $this->request->getVar('a_favor'),
-            "desde" => $this->request->getVar("desde"),
-            "hasta" => $this->request->getVar("hasta"),
-            "sobre" => $this->request->getVar("sobre"),
-            "anunciado" => $scaped,
-            "lugar" => $this->request->getVar("lugar"),
-            "marca" => $this->request->getVar("marca"),
-            "nos" => $this->request->getVar("nos"),
-            "peso" => $this->request->getVar("lugar"),
-            "bultos" => $this->request->getVar("bultos"),
-            "contenido" => $this->request->getVar("contenido"),
-            "asegurado" => $this->request->getVar("asegurado"),
-            "porcentaje" => $this->request->getVar("porcentaje"),
-            "embarcado_por" => $this->request->getVar("embarcado_por"),
-            "cscvs" => $this->request->getVar("cscvs"),
-            "ssc" => $this->request->getVar("ssc"),
-            "iva" => $this->request->getVar("iva"),
-            "dde" => $this->request->getVar("dde"),
-            "estado" => $this->request->getVar("estado"),
-            "observaciones" => $this->request->getVar("observaciones")
-        ];
-        $p = $polizaModel->find($data["aplicacion"]);
-        if(is_null($p))
-            $k = $polizaModel->insert($data);
-        else {
-            $poliza = $this->request->getVar('aplicacion');
-            $data = [
-                "aplicacion" => $this->request->getVar('aplicacion'),
-                "a_favor" => $this->request->getVar('a_favor'),
-                "desde" => $this->request->getVar("desde"),
-                "hasta" => $this->request->getVar("hasta"),
-                "sobre" => $this->request->getVar("sobre"),
-                "anunciado" => $this->request->getVar("anunciado"),
-                "lugar" => $this->request->getVar("lugar"),
-                "marca" => $this->request->getVar("marca"),
-                "nos" => $this->request->getVar("nos"),
-                "peso" => $this->request->getVar("peso"),
-                "bultos" => $this->request->getVar("bultos"),
-                "contenido" => $this->request->getVar("contenido"),
-                "asegurado" => $this->request->getVar("asegurado"),
-                "porcentaje" => $this->request->getVar("porcentaje"),
-                "embarcado_por" => $this->request->getVar("embarcado_por"),
-                "cscvs" => $this->request->getVar("cscvs"),
-                "ssc" => $this->request->getVar("ssc"),
-                "iva" => $this->request->getVar("iva"),
-                "dde" => $this->request->getVar("dde"),
-                "estado" => $this->request->getVar("estado"),
-                "observaciones" => $this->request->getVar("observaciones")
-            ];
-            $k = $polizaModel->update($poliza,$data);
-            $r = [
-                "data"=> $data,
-                "message"=>"guardado",
-                "k" => $poliza
-            ];
-            return $this->response->setJSON($r);
+        $data = $this->getPolizaPayload();
+        $validationError = $this->validatePolizaPayload($data);
+        if ($validationError !== null) {
+            return $this->response->setStatusCode($validationError['status'])->setJSON([
+                'message' => $validationError['message'],
+            ]);
         }
+
+        $p = $polizaModel->find($data["aplicacion"]);
+        if (is_null($p)) {
+            $polizaModel->insert($data);
+        } else {
+            $poliza = $this->request->getVar('aplicacion');
+            $polizaModel->update($poliza, $data);
+        }
+
+        $savedPoliza = $polizaModel->find($data['aplicacion']) ?? $data;
+        $historyItems = $this->formatHistoryPolizas([$savedPoliza]);
+
         $r = [
-            "data"=> $data,
-            "message"=>"Ingresado nuevo #".$data["aplicacion"],
-            "k" => $data["aplicacion"]
+            'data' => $savedPoliza,
+            'message' => is_null($p) ? 'Ingresado nuevo #' . $data['aplicacion'] : 'guardado',
+            'k' => $data['aplicacion'],
+            'historyItem' => $historyItems[0] ?? null,
+            'redirectUrl' => '/poliza/' . $data['aplicacion'],
         ];
+
         return $this->response->setJSON($r);
     }
     public function pdf1($polizaId){
@@ -594,10 +871,240 @@ class Home extends BaseController
 
         return $this->respondWithPdf($document);
     }
+
+    private function formatSpanishMonth(int $month): string
+    {
+        $months = [
+            1 => 'Enero', 2 => 'Febrero', 3 => 'Marzo', 4 => 'Abril',
+            5 => 'Mayo', 6 => 'Junio', 7 => 'Julio', 8 => 'Agosto',
+            9 => 'Septiembre', 10 => 'Octubre', 11 => 'Noviembre', 12 => 'Diciembre',
+        ];
+        return $months[$month] ?? '';
+    }
+
+    private function pdfIso(string $text): string
+    {
+        $converted = @iconv('UTF-8', 'ISO-8859-1//TRANSLIT', $text);
+        return $converted === false ? $text : $converted;
+    }
+
+    private function buildPdf4Document(int $polizaId, ?string $outputPath = null): ?array
+    {
+        $imgFileSign = WRITEPATH . 'uploads/' . uniqid('cert_firma_', true) . '.png';
+        $imgFileVerify = WRITEPATH . 'uploads/' . uniqid('cert_verify_', true) . '.png';
+
+        $branding = branding_config();
+        $polizaModel = new \App\Models\PolizaModel();
+        $poliza = $polizaModel->find($polizaId);
+        if (! isset($poliza['poliza'])) {
+            return null;
+        }
+
+        $verifyUrl = app_url('verify/' . md5((string) $polizaId));
+        $poliza7 = str_pad((string) $poliza['poliza'], 7, '0', STR_PAD_LEFT);
+        $aplicacion7 = str_pad((string) $poliza['aplicacion'], 7, '0', STR_PAD_LEFT);
+        $signQrPayload = $branding['legalName'] . ' | POLIZA: ' . $poliza7
+            . ' | APLICACION: ' . $aplicacion7
+            . ' | ' . $verifyUrl;
+
+        $dataUriSign = $this->renderQrCode($signQrPayload);
+        $dataUriVerify = $this->renderQrCode($verifyUrl);
+        $encodedSign = explode(',', $dataUriSign)[1] ?? null;
+        $encodedVerify = explode(',', $dataUriVerify)[1] ?? null;
+        if ($encodedSign === null || $encodedVerify === null) {
+            return null;
+        }
+
+        $decodedSign = base64_decode($encodedSign);
+        $decodedVerify = base64_decode($encodedVerify);
+        if ($decodedSign === false || $decodedVerify === false) {
+            return null;
+        }
+
+        if (file_put_contents($imgFileSign, $decodedSign) === false || file_put_contents($imgFileVerify, $decodedVerify) === false) {
+            @unlink($imgFileSign);
+            @unlink($imgFileVerify);
+            return null;
+        }
+
+        try {
+            $prima = ((float) $poliza['porcentaje']) * ((float) $poliza['asegurado']) / 100.0;
+            $cscvs = ((float) $poliza['cscvs']) * $prima;
+            $ssc = ((float) $poliza['ssc']) * $prima;
+            $dde = (float) $poliza['dde'];
+            $subtotal = $prima + $dde + $ssc + $cscvs;
+            $iva = ((float) $poliza['iva']) * $subtotal;
+            $total = $subtotal + $iva;
+
+            $poliza6 = str_pad((string) $poliza['poliza'], 6, '0', STR_PAD_LEFT);
+            $aplicacion6 = str_pad((string) $poliza['aplicacion'], 6, '0', STR_PAD_LEFT);
+            $yearNow = date('Y');
+            $fechaHoy = 'Guayaquil, ' . date('d') . ' de ' . $this->formatSpanishMonth((int) date('n')) . ' de ' . $yearNow;
+
+            $emisionTs = strtotime((string) ($poliza['anunciado'] ?? ''));
+            if ($emisionTs !== false) {
+                $fechaEmisionStr = date('d', $emisionTs) . '/' . $this->formatSpanishMonth((int) date('n', $emisionTs)) . '/' . date('Y', $emisionTs);
+            } else {
+                $fechaEmisionStr = (string) ($poliza['anunciado'] ?? '');
+            }
+            $lugarStr = trim((string) ($poliza['lugar'] ?? ''));
+            $emisionValor = $lugarStr !== '' ? ($lugarStr . ', ' . $fechaEmisionStr) : $fechaEmisionStr;
+
+            $pdf = new Fpdi('P', 'mm', 'A4');
+            $pdf->SetAutoPageBreak(false);
+            $pdf->SetMargins(22, 18, 22);
+            $pdf->AddPage();
+
+            // Header logo
+            $logoPath = branding_public_path($branding['logoPath']);
+            if (is_file($logoPath)) {
+                $imgInfo = @getimagesize($logoPath);
+                if (is_array($imgInfo) && $imgInfo[0] > 0 && $imgInfo[1] > 0) {
+                    $maxW = 58;
+                    $maxH = 26;
+                    $ratio = min($maxW / $imgInfo[0], $maxH / $imgInfo[1]);
+                    $pdf->Image($logoPath, 22, 14, $imgInfo[0] * $ratio, $imgInfo[1] * $ratio);
+                }
+            }
+
+            // Verification QR top-right
+            $pdf->Image($imgFileVerify, 166, 14, 22, 22);
+            $pdf->SetFont('Helvetica', '', 6.5);
+            $pdf->SetTextColor(90, 90, 90);
+            $pdf->SetXY(162, 36.5);
+            $pdf->Cell(30, 3.5, $this->pdfIso('Verificar póliza'), 0, 0, 'C');
+
+            // Subtle header accent line
+            $pdf->SetDrawColor(23, 52, 92);
+            $pdf->SetLineWidth(0.5);
+            $pdf->Line(22, 43, 188, 43);
+
+            // Date & reference code
+            $pdf->SetTextColor(15, 23, 42);
+            $pdf->SetFont('Helvetica', '', 10.5);
+            $pdf->SetXY(22, 50);
+            $pdf->Cell(166, 6, $this->pdfIso($fechaHoy), 0, 1, 'L');
+
+            $pdf->SetFont('Helvetica', 'B', 10.5);
+            $pdf->SetXY(22, 57);
+            $pdf->Cell(166, 6, $this->pdfIso('GSW-' . $poliza6 . '-' . $aplicacion6 . '-' . $yearNow), 0, 1, 'L');
+
+            // Addressee
+            $pdf->SetFont('Helvetica', '', 10.5);
+            $pdf->SetXY(22, 68);
+            $pdf->Cell(166, 5.5, $this->pdfIso('Señores'), 0, 1, 'L');
+            $pdf->SetFont('Helvetica', 'B', 10.5);
+            $pdf->SetXY(22, 73.5);
+            $pdf->Cell(166, 5.5, $this->pdfIso('SERVICIO NACIONAL DE ADUANA DEL ECUADOR'), 0, 1, 'L');
+            $pdf->SetFont('Helvetica', '', 10.5);
+            $pdf->SetXY(22, 79);
+            $pdf->Cell(166, 5.5, $this->pdfIso('Ciudad'), 0, 1, 'L');
+
+            // Subject
+            $pdf->SetFont('Helvetica', 'B', 10.5);
+            $pdf->SetXY(22, 91);
+            $pdf->Cell(166, 6, $this->pdfIso('Ref.- CERTIFICACION DE EMISION DE POLIZAS'), 0, 1, 'L');
+
+            // Intro paragraph
+            $pdf->SetFont('Helvetica', '', 10.5);
+            $pdf->SetXY(22, 102);
+            $pdf->Cell(166, 6, $this->pdfIso('De mi consideración'), 0, 1, 'L');
+
+            $pdf->SetXY(22, 111);
+            $pdf->MultiCell(166, 5.8, $this->pdfIso('Por medio de la presente comunicación confirmo la originalidad y validez de la siguiente póliza de Transporte que fue emitida con las siguientes características:'), 0, 'J');
+
+            // Details table matching yellow highlights & comments in FORMATO DOCUMENTO A GENERARSE.docx
+            $rows = [
+                ['Asegurado:', (string) ($poliza['a_favor'] ?? '')],
+                ['Ramo:', 'TRANSPORTE'],
+                ['Número:', $poliza7],
+                ['Aplicación:', $aplicacion7],
+                ['Suma Asegurada CFR:', 'USD $ ' . number_format((float) $poliza['asegurado'], 2)],
+                ['Emisión:', $emisionValor],
+                ['Objeto:', 'Que dice contener: Mercaderías en general según Factura ' . (string) ($poliza['contenido'] ?? '')],
+                ['Embarcador:', (string) ($poliza['embarcado_por'] ?? '')],
+                ['Prima Neta:', 'USD $ ' . number_format($prima, 2)],
+                ['Impuestos y Contribuciones:', 'USD $ ' . number_format($total, 2)],
+            ];
+
+            $y = 128;
+            $labelW = 55;
+            $valW = 111;
+            foreach ($rows as $row) {
+                $pdf->SetXY(22, $y);
+                $pdf->SetFont('Helvetica', 'B', 10);
+                $pdf->Cell($labelW, 6.5, $this->pdfIso($row[0]), 0, 0, 'L');
+                $pdf->SetFont('Helvetica', '', 10);
+                $pdf->SetXY(22 + $labelW, $y);
+                $pdf->MultiCell($valW, 6.5, $this->pdfIso($row[1]), 0, 'L');
+                $y = max($y + 7.2, $pdf->GetY() + 1.2);
+            }
+
+            // Closing
+            $y = max($y + 6, 206);
+            $pdf->SetFont('Helvetica', '', 10.5);
+            $pdf->SetXY(22, $y);
+            $pdf->Cell(166, 6, $this->pdfIso('Sin más por el momento, suscribo Atentamente,'), 0, 1, 'L');
+
+            // Electronic signature block (company name instead of individual name)
+            $sigY = $y + 12;
+            $sigX = 22;
+            $sigW = 92;
+            $sigH = 26;
+            $pdf->SetDrawColor(23, 52, 92);
+            $pdf->SetFillColor(248, 250, 252);
+            $pdf->Rect($sigX, $sigY, $sigW, $sigH, 'DF');
+            $pdf->Image($imgFileSign, $sigX + 3, $sigY + 3, 20, 20);
+
+            $pdf->SetTextColor(23, 52, 92);
+            $pdf->SetFont('Helvetica', 'B', 7.2);
+            $pdf->SetXY($sigX + 26, $sigY + 4.5);
+            $pdf->Cell($sigW - 28, 4, $this->pdfIso('FIRMADO ELECTRÓNICAMENTE POR:'), 0, 1, 'L');
+            $pdf->SetFont('Helvetica', 'B', 9.2);
+            $pdf->SetXY($sigX + 26, $sigY + 9);
+            $pdf->MultiCell($sigW - 28, 4.5, $this->pdfIso($branding['legalName']), 0, 'L');
+            $pdf->SetTextColor(71, 85, 105);
+            $pdf->SetFont('Helvetica', '', 7.2);
+            $pdf->SetXY($sigX + 26, $sigY + 18.5);
+            $pdf->Cell($sigW - 28, 4, $this->pdfIso('Fecha: ' . date('d/m/Y H:i:s')), 0, 1, 'L');
+
+            $pdf->SetTextColor(15, 23, 42);
+            $pdf->SetFont('Helvetica', 'B', 10);
+            $pdf->SetXY(22, $sigY + $sigH + 4);
+            $pdf->Cell(166, 5.5, $this->pdfIso('FIRMA ELECTRÓNICA'), 0, 1, 'L');
+            $pdf->SetXY(22, $sigY + $sigH + 9.5);
+            $pdf->Cell(166, 5.5, $this->pdfIso($branding['legalName']), 0, 1, 'L');
+
+            // Footer
+            $pdf->SetDrawColor(23, 52, 92);
+            $pdf->SetLineWidth(0.3);
+            $pdf->Line(22, 274, 188, 274);
+            $pdf->SetTextColor(71, 85, 105);
+            $pdf->SetFont('Helvetica', '', 8);
+            $pdf->SetXY(22, 276);
+            $pdf->Cell(166, 4.5, $this->pdfIso('Dirección: Av. Joaquín Orrantia 736 y Av. Leopoldo Benítez, Edif. Trade Building, Torre B, Of. 736'), 0, 1, 'C');
+            $pdf->SetXY(22, 280.5);
+            $pdf->Cell(166, 4.5, $this->pdfIso($branding['contactLine'] . ' · E-mail: ' . $branding['supportEmail']), 0, 1, 'C');
+
+            return $this->finalizePdfDocument($pdf, 'certificacion-poliza-' . $poliza['poliza'] . '.pdf', $outputPath);
+        } finally {
+            @unlink($imgFileSign);
+            @unlink($imgFileVerify);
+        }
+    }
+
     public function pdf3($polizaId){
         $document = $this->buildPdf3Document((int) $polizaId);
         if ($document === null) {
             return $this->response->setStatusCode(404, 'No se pudo generar el documento PDF.');
+        }
+
+        return $this->respondWithPdf($document);
+    }
+    public function pdf4($polizaId){
+        $document = $this->buildPdf4Document((int) $polizaId);
+        if ($document === null) {
+            return $this->response->setStatusCode(404, 'No se pudo generar la certificación PDF.');
         }
 
         return $this->respondWithPdf($document);
@@ -612,8 +1119,23 @@ class Home extends BaseController
     }
 
     public function verify($code){
+        $code = strtolower(trim((string) $code));
+        if ($code === '' || ! preg_match('/^[a-f0-9]{32}$/i', $code)) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $p = null;
         $polizaModel = new \App\Models\PolizaModel();
-        $p = $polizaModel->where('md5(aplicacion)',$code)->first();
+        foreach ($polizaModel->findAll() as $candidate) {
+            if (hash_equals($code, md5((string) $candidate['aplicacion']))) {
+                $p = $candidate;
+                break;
+            }
+        }
+        if ($p === null) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
         $prima = $p["porcentaje"] * $p["asegurado"] / 100.0;
         return view("validacion", ["poliza" => $p, "prima" => $prima]);
     }

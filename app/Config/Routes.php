@@ -39,15 +39,16 @@ $routes->get('/', 'Home::index',['filter' => 'authGuard']);
 $routes->post('/login', 'LoginController::loginAuth');
 $routes->get('/login', 'LoginController::index');
 $routes->get('/logout', 'LoginController::logout');
-$routes->post('/', 'Home::save');
-$routes->get('/poliza/(:num)', 'Home::poliza/$1');
-$routes->get('/pdf1/(:num)', 'Home::pdf1/$1');
-$routes->get('/pdf2/(:num)', 'Home::pdf2/$1');
-$routes->get('/pdf3/(:num)', 'Home::pdf3/$1');
+$routes->post('/', 'Home::save', ['filter' => 'authGuard']);
+$routes->get('/poliza/(:num)', 'Home::poliza/$1', ['filter' => 'authGuard']);
+$routes->get('/pdf1/(:num)', 'Home::pdf1/$1', ['filter' => 'authGuard']);
+$routes->get('/pdf2/(:num)', 'Home::pdf2/$1', ['filter' => 'authGuard']);
+$routes->get('/pdf3/(:num)', 'Home::pdf3/$1', ['filter' => 'authGuard']);
+$routes->get('/pdf4/(:num)', 'Home::pdf4/$1', ['filter' => 'authGuard']);
 $routes->post('/documentos/email', 'Home::sendDocumentEmail', ['filter' => 'authGuard']);
 $routes->get('/polizas/buscar', 'Home::searchPolizas', ['filter' => 'authGuard']);
 $routes->get('/verify/(:any)', 'Home::verify/$1');
-$routes->get('/polizas/(:num)', 'Home::polizas/$1');
+$routes->get('/polizas/(:num)', 'Home::polizas/$1', ['filter' => 'authGuard']);
 /*
  * -------------------------------------------------------------------
  * Additional Routing
@@ -64,3 +65,7 @@ $routes->get('/polizas/(:num)', 'Home::polizas/$1');
 if (is_file(APPPATH . 'Config/' . ENVIRONMENT . '/Routes.php')) {
     require APPPATH . 'Config/' . ENVIRONMENT . '/Routes.php';
 }
+
+$routes->post('facturacion/procesar/(:num)', 'FacturacionController::procesar/$1', ['filter' => 'authGuard']);
+$routes->get('facturacion/descargar/(:num)', 'FacturacionController::descargar/$1', ['filter' => 'authGuard']);
+

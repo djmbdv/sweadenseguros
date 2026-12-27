@@ -30,6 +30,12 @@ class PolizaModel extends Model{
         'cscvs',
         'ssc',
         'iva',
-        'dde'
+        'dde',
+        'cliente_ruc',
+        'cliente_email',
+        'cliente_direccion',
+        'cliente_telefono',
+        'cliente_ciudad',
+        'cliente_observaciones_facturacion'
     ];
 }

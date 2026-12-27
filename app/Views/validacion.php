@@ -35,6 +35,7 @@
 
 </head>
 <body>
+<?php $branding = branding_config(); ?>
 
 
 
@@ -42,9 +43,9 @@
 <div class="row text-center">
 <center class="container" style="max-width: 60%">
 <img
-          src="/icon.jpg"
+          src="<?= esc(branding_asset_url($branding['logoPath'])) ?>"
           height="200"
-          alt="SWEADEN"
+          alt="<?= esc($branding['logoAlt']) ?>"
           loading="lazy"
         />
       </a>

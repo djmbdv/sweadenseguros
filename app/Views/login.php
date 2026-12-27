@@ -64,12 +64,24 @@ body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
+.login-brand-mark.is-wide {
+  width: 320px;
+  height: 176px;
+  border-radius: 28px;
+}
+
 .login-brand img {
   width: 150px;
   height: 150px;
   object-fit: contain;
   margin: 0;
   filter: drop-shadow(0 10px 18px rgba(11, 32, 68, 0.14));
+}
+
+.login-brand-mark.is-wide img {
+  width: 282px;
+  height: auto;
+  max-height: 132px;
 }
 
 .login-brand h1 {
@@ -123,18 +135,29 @@ body {
   .login-brand h1 {
     font-size: 1.6rem;
   }
+
+  .login-brand-mark.is-wide {
+    width: 100%;
+    max-width: 290px;
+    height: 150px;
+  }
+
+  .login-brand-mark.is-wide img {
+    width: 246px;
+  }
 }
 </style>
 </head>
 <body>
+<?php $branding = branding_config(); ?>
 <div class="login-shell">
   <div class="card login-card">
     <div class="row g-0">
       <div class="col-md-5 login-brand d-flex flex-column justify-content-center">
-        <div class="login-brand-mark">
-          <img src="/icon.jpg" alt="Sweaden logo">
+        <div class="login-brand-mark<?= $branding['logoMode'] === 'wide' ? ' is-wide' : '' ?>">
+          <img src="<?= esc(branding_asset_url($branding['logoPath'])) ?>" alt="<?= esc($branding['logoAlt']) ?>">
         </div>
-        <h1>Sweaden Seguros</h1>
+        <h1><?= esc($branding['companyName']) ?></h1>
       </div>
       <div class="col-md-7 login-form">
         <h2>Iniciar sesion</h2>

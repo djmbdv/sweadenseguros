@@ -12,7 +12,7 @@ It has been built from the
 More information about the plans for version 4 can be found in [the announcement](http://forum.codeigniter.com/thread-62615.html) on the forums.
 
 The user guide corresponding to this version of the framework can be found
-[here](https://codeigniter4.github.io/userguide/).
+[in the CodeIgniter 4 user guide](https://codeigniter4.github.io/userguide/).
 
 ## Installation & updates
 
@@ -61,3 +61,11 @@ Additionally, make sure that the following extensions are enabled in your PHP:
 - [mbstring](http://php.net/manual/en/mbstring.installation.php)
 - [mysqlnd](http://php.net/manual/en/mysqlnd.install.php)
 - xml (enabled by default - don't turn it off)
+
+## Facturación electrónica SRI
+
+El módulo de facturación electrónica genera un XML de factura firmado y una representación impresa (RIDE) en PDF para pólizas de seguro de transporte.
+
+- El XML se genera en [app/Services/SriFacturacionService.php](/home/djmbdv/sweadenseguros/app/Services/SriFacturacionService.php) usando la póliza como origen del comprador, concepto y prima.
+- El PDF se genera en [app/Controllers/FacturacionController.php](/home/djmbdv/sweadenseguros/app/Controllers/FacturacionController.php) usando [public/formato_sweaden.pdf](/home/djmbdv/sweadenseguros/public/formato_sweaden.pdf) como base visual, [public/icon.jpg](/home/djmbdv/sweadenseguros/public/icon.jpg) como logo y un QR con la clave de acceso.
+- Para que las tildes y caracteres en español se impriman bien sobre FPDF/FPDI, el texto se convierte de UTF-8 a ISO-8859-1 al momento de dibujarlo.

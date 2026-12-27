@@ -12,6 +12,13 @@ class App extends BaseConfig
         parent::__construct();
 
         $this->baseURL = rtrim((string) env('app.baseURL', $this->baseURL), '/') . '/';
+
+        $allowedHostnames = trim((string) env('app.allowedHostnames', ''));
+        if ($allowedHostnames !== '') {
+            $this->allowedHostnames = array_values(array_filter(array_map(static function (string $hostname): string {
+                return strtolower(trim($hostname));
+            }, explode(',', $allowedHostnames))));
+        }
     }
 
     /**
@@ -71,6 +78,8 @@ class App extends BaseConfig
      * @var string
      */
     public $uriProtocol = 'REQUEST_URI';
+
+    public string $permittedURIChars = 'a-z 0-9~%.:_\-';
 
     /**
      * --------------------------------------------------------------------------

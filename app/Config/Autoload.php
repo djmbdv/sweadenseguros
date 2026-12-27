@@ -93,5 +93,5 @@ class Autoload extends AutoloadConfig
      *
      * @var array<int, string>
      */
-    public $helpers = [];
+    public $helpers = ['branding'];
 }

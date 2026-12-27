@@ -21,7 +21,7 @@ class LoginController extends Controller
 
         if ($this->isTurnstileEnabled() && ! $this->validateTurnstile()) {
             $session->setFlashdata('msg', 'Verificacion Turnstile no valida. Intente nuevamente.');
-            return redirect()->to('/login');
+            return redirect()->to(app_url('login'));
         }
 
         $userModel = new UserModel();
@@ -41,22 +41,22 @@ class LoginController extends Controller
                     'isLoggedIn' => TRUE
                 ];
                 $session->set($ses_data);
-                return redirect()->to('/');
+                return redirect()->to(app_url());
             
             }else{
                 $session->setFlashdata('msg', 'Clave incorrecta.');
-                return redirect()->to('/login');
+                return redirect()->to(app_url('login'));
             }
         }else{
             $session->setFlashdata('msg', 'Usuario no existe.');
-            return redirect()->to('/login');
+            return redirect()->to(app_url('login'));
         }
     }
 
     function logout(){
         $session = session();
         $session->destroy();
-        return redirect()->to('/login');
+        return redirect()->to(app_url('login'));
     }
 
     private function isTurnstileEnabled(): bool

@@ -7,6 +7,9 @@ use CodeIgniter\HTTP\CLIRequest;
 use CodeIgniter\HTTP\IncomingRequest;
 use CodeIgniter\HTTP\RequestInterface;
 use CodeIgniter\HTTP\ResponseInterface;
+use chillerlan\QRCode\Output\QRGdImagePNG;
+use chillerlan\QRCode\QRCode;
+use chillerlan\QRCode\QROptions;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -35,7 +38,7 @@ abstract class BaseController extends Controller
      *
      * @var array
      */
-    protected $helpers = [];
+    protected $helpers = ['branding'];
 
     /**
      * Constructor.
@@ -48,5 +51,14 @@ abstract class BaseController extends Controller
         // Preload any models, libraries, etc, here.
 
         // E.g.: $this->session = \Config\Services::session();
+    }
+
+    protected function renderQrCode(string $content): string
+    {
+        $options = new QROptions([
+            'outputInterface' => QRGdImagePNG::class,
+        ]);
+
+        return (new QRCode($options))->render($content);
     }
 }
